@@ -1,0 +1,28 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'in.sanghi.ride'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'in.sanghi.ride'
+        minSdk 28
+        targetSdk 34
+        versionCode 1
+        versionName '0.1'
+    }
+    buildFeatures { buildConfig true }
+    buildTypes {
+        debug {
+            buildConfigField 'String', 'RIDE_PACKAGE', '"com.ubercab"'
+            buildConfigField 'String', 'VOICE_URL', '"wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"'
+        }
+        release { initWith debug; debuggable false; signingConfig null }
+        qa {
+            initWith debug
+            applicationIdSuffix '.qa'
+            buildConfigField 'String', 'RIDE_PACKAGE', '"in.sanghi.fixture"'
+            buildConfigField 'String', 'VOICE_URL', '"ws://127.0.0.1:8786/test"'
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { implementation 'com.squareup.okhttp3:okhttp:4.9.2' }

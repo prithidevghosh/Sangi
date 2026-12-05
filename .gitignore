@@ -1,0 +1,14 @@
+/.gradle/
+/local.properties
+**/build/
+/dist/
+*.iml
+.idea/
+__pycache__/
+.env
+.env.*
+!.env.example
+/.sangi-local/
+**/node_modules/
+*.keystore
+*.jks

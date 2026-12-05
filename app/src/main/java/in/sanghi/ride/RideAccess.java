@@ -1,0 +1,285 @@
+package in.sanghi.ride;
+
+import android.accessibilityservice.AccessibilityService;
+import android.os.Bundle;
+import android.view.accessibility.*;
+import java.util.*;
+import java.util.regex.*;
+
+/**
+ * Only the foreground ride app is eligible. No coordinate guesses, screen uploads or cross-app
+ * clicks.
+ */
+public final class RideAccess extends AccessibilityService {
+  static RideAccess current;
+
+  protected void onServiceConnected() {
+    var info = getServiceInfo();
+    info.packageNames = new String[] {BuildConfig.RIDE_PACKAGE};
+    setServiceInfo(info);
+    current = this;
+  }
+
+  public void onDestroy() {
+    if (current == this) current = null;
+    super.onDestroy();
+  }
+
+  public void onAccessibilityEvent(AccessibilityEvent e) {
+    /* Snapshots are pulled only by an active task. */
+  }
+
+  public void onInterrupt() {
+    if (Voice.active != null) Voice.active.stopSelf();
+  }
+
+  // An AccessibilityNodeInfo can still accept clicks after its activity loses focus.
+  // Cross-check the window manager's focused application window before each operation.
+  AccessibilityNodeInfo foregroundRideRoot() {
+    for (var window : getWindows()) {
+      if (window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION
+          || !window.isActive()
+          || !window.isFocused()) continue;
+      var root = window.getRoot();
+      if (root != null
+          && root.refresh()
+          && root.isVisibleToUser()
+          && BuildConfig.RIDE_PACKAGE.contentEquals(str(root.getPackageName()))) return root;
+    }
+    return null;
+  }
+
+  static boolean stillOnScreen(AccessibilityNodeInfo node) {
+    if (current == null || node == null) return false;
+    var root = current.foregroundRideRoot();
+    return root != null
+        && root.getWindowId() == node.getWindowId()
+        && node.refresh()
+        && node.isVisibleToUser()
+        && node.isEnabled();
+  }
+
+  Screen screen() {
+    var root = foregroundRideRoot();
+    return root == null ? null : new Screen(root);
+  }
+
+  static String str(CharSequence x) {
+    return x == null ? "" : x.toString().trim();
+  }
+
+  static String norm(String x) {
+    return x.toLowerCase(Locale.ROOT).replaceAll("[\\p{Punct}\\p{Z}\\s]+", " ").trim();
+  }
+
+  static final class Row {
+    final AccessibilityNodeInfo action;
+    final String label;
+
+    Row(AccessibilityNodeInfo a, String l) {
+      action = a;
+      label = l;
+    }
+
+    boolean tap() {
+      return stillOnScreen(action) && action.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+    }
+  }
+
+  static final class Screen {
+    final List<AccessibilityNodeInfo> nodes = new ArrayList<>();
+    final List<Row> rows = new ArrayList<>();
+
+    Screen(AccessibilityNodeInfo root) {
+      visit(root, 0);
+      for (var n : nodes)
+        if (n.isClickable() && n.isEnabled() && !n.isEditable()) {
+          var labels = new LinkedHashSet<String>();
+          collect(n, labels, 0);
+          String label = String.join(" · ", labels);
+          if (!label.isBlank() && label.length() <= 430) rows.add(new Row(n, label));
+        }
+    }
+
+    void visit(AccessibilityNodeInfo n, int d) {
+      if (n == null || d > 28 || nodes.size() >= 650 || !n.isVisibleToUser()) return;
+      nodes.add(n);
+      for (int i = 0; i < n.getChildCount(); i++) visit(n.getChild(i), d + 1);
+    }
+
+    static String own(AccessibilityNodeInfo n) {
+      var t = str(n.getText());
+      return t.isEmpty() ? str(n.getContentDescription()) : t;
+    }
+
+    void collect(AccessibilityNodeInfo n, Set<String> out, int d) {
+      if (n == null || d > 7 || !n.isVisibleToUser() || n.isPassword()) return;
+      String v = own(n);
+      if (!v.isEmpty()) out.add(v);
+      for (int i = 0; i < n.getChildCount(); i++) collect(n.getChild(i), out, d + 1);
+    }
+
+    Row button(String regex) {
+      for (var r : rows) if (r.label.matches("(?iu)" + regex)) return r;
+      return null;
+    }
+
+    AccessibilityNodeInfo dropField() {
+      var candidates = new ArrayList<AccessibilityNodeInfo>();
+      for (var n : nodes)
+        if (n.isEditable() && !n.isPassword()) {
+          String hint =
+              (str(n.getHintText())
+                      + " "
+                      + str(n.getContentDescription())
+                      + " "
+                      + str(n.getViewIdResourceName()))
+                  .toLowerCase(Locale.ROOT);
+          if (hint.matches(".*(pick.?up|origin|starting location).*")) continue;
+          if (hint.matches(".*(where to|destination|drop.?off|drop location).*")) return n;
+          candidates.add(n);
+        }
+      // A generic search field is usable only when the screen identifies it as destination entry.
+      return candidates.size() == 1
+              && has("(?iu)(Where to\\??|Enter destination|Choose a destination|Drop.?off)")
+          ? candidates.get(0)
+          : null;
+    }
+
+    boolean setAddress(AccessibilityNodeInfo n, String query) {
+      Bundle b = new Bundle();
+      b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query);
+      return stillOnScreen(n) && n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
+    }
+
+    boolean has(String pattern) {
+      for (var n : nodes) if (own(n).matches(pattern)) return true;
+      return false;
+    }
+
+    static final Pattern MONEY =
+        Pattern.compile(
+            "(?:₹|INR|Rs\\.?)\\s*[0-9][0-9,]*(?:\\.[0-9]{1,2})?", Pattern.CASE_INSENSITIVE);
+
+    List<Row> options(String query) {
+      if (dropField() == null) return List.of();
+      var matched = new LinkedHashMap<String, Row>();
+      for (var r : rows) {
+        var n = r.action;
+        String id = str(n.getViewIdResourceName()).toLowerCase(Locale.ROOT);
+        boolean list = false;
+        for (int i = 0; i < 4 && n != null; i++, n = n.getParent()) {
+          String cls = str(n.getClassName()).toLowerCase(Locale.ROOT);
+          String rid = str(n.getViewIdResourceName()).toLowerCase(Locale.ROOT);
+          if (cls.contains("recyclerview")
+              || cls.contains("listview")
+              || rid.matches(".*(suggest|autocomplete|search_result|place_result).*")) list = true;
+        }
+        boolean trustedRow = id.matches(".*(suggest|search_result|place_result|autocomplete).*");
+        boolean fullAddress =
+            r.label.contains(" · ") && norm(r.label).startsWith(norm(query) + " ");
+        if (!trustedRow && !list && !fullAddress) continue;
+        if (r.label.matches(
+            "(?iu).*(choose on map|set location on map|saved places|add a place|where to\\?|current"
+                + " location|confirm pickup).*")) continue;
+        if (MONEY.matcher(r.label).find()
+            || r.label.length() < 3
+            || r.label.contains(" · ") && r.label.split(" · ").length > 5) continue;
+        if (matched.size() < 4) matched.putIfAbsent(r.label, r);
+      }
+      return new ArrayList<>(matched.values());
+    }
+
+    static final Pattern PRODUCT =
+        Pattern.compile(
+            "(?iu)\\b(Uber\\s*Go(?:\\s+Sedan)?|Uber\\s*Auto|Go\\s+Sedan|Premier|Uber\\s*XL|Uber\\s*Moto|Uber\\s*X|Auto|Moto|Comfort)\\b");
+
+    record Offer(String label, String product, String fare, Row row) {}
+
+    List<Offer> offers() {
+      var out = new LinkedHashMap<String, Offer>();
+      for (var r : rows) {
+        Matcher m = PRODUCT.matcher(r.label), f = MONEY.matcher(r.label);
+        if (!m.find()
+            || !f.find()
+            || isCommit(r.label)
+            || r.label.matches("(?iu).*(choose|confirm|request|book|schedule).*")) continue;
+        if (r.label.matches("(?iu).*[0-9]\\s*[-–—]\\s*(?:(?:₹|rs\\.?|inr)\\s*)?[0-9].*")) continue;
+        String p = m.group(), fare = f.group();
+        if (m.find() || f.find())
+          continue; // Multiple fares or products in a container are ambiguous.
+        out.putIfAbsent(norm(p), new Offer(r.label, p, fare, r));
+      }
+      return new ArrayList<>(out.values());
+    }
+
+    static boolean isCommit(String s) {
+      return s.matches(
+              "(?iu)(?:choose|confirm|request|book)\\s+(?:ride|pickup|pick.up|uber\\s*go(?:"
+                  + " sedan)?|uber\\s*auto|auto|go"
+                  + " sedan|premier|uber\\s*xl|uber\\s*x|moto)(?:\\s+now)?")
+          || s.matches("(?iu)book now");
+    }
+
+    Row commit() {
+      List<Row> hits = new ArrayList<>();
+      for (var r : rows) if (isCommit(r.label)) hits.add(r);
+      return hits.size() == 1 ? hits.get(0) : null;
+    }
+
+    String place(String pattern) {
+      for (var n : nodes) {
+        String val = own(n), id = str(n.getViewIdResourceName()).toLowerCase(Locale.ROOT);
+        if (id.matches(".*(?:/(?:" + pattern + ")(?:_address|_name|_label|_location)?)$")
+            && !val.isBlank()
+            && !val.matches("(?iu)(pickup|dropoff|destination|current location|your location)"))
+          return val;
+        var m =
+            Pattern.compile("(?iu)^(?:" + pattern + ")(?: address| location)?\\s*[:·,]\\s*(.{3,})$")
+                .matcher(val);
+        if (m.find()) return m.group(1);
+      }
+      return "";
+    }
+
+    String pickup() {
+      return place("pickup|pick.up|origin");
+    }
+
+    boolean showsDestination(String chosen, boolean duplicatedName) {
+      String full = norm(chosen), first = norm(chosen.split(" · ")[0]);
+      for (var n : nodes) {
+        String val = norm(own(n)).replaceFirst("^(?:destination|drop off|dropoff) ", "");
+        if (val.equals(full) || (!duplicatedName && first.length() >= 3 && val.equals(first)))
+          return true;
+      }
+      return false;
+    }
+
+    boolean pickupReview(
+        String pickup, String chosen, boolean duplicate, String product, String fare) {
+      Row b = commit();
+      if (b == null
+          || !b.label.matches("(?iu)confirm pick.?up")
+          || !pickup.equals(pickup())
+          || !showsDestination(chosen, duplicate)) return false;
+      for (var n : nodes) {
+        String v = own(n);
+        var m = MONEY.matcher(v);
+        if (m.find() && !fare.equals(m.group())) return false;
+      }
+      return has("(?iu).*" + Pattern.quote(product) + ".*" + Pattern.quote(fare) + ".*");
+    }
+
+    String trip() {
+      if (has(
+          "(?iu)(your driver is on the way|driver is arriving|meet (?:your driver|at the pickup"
+              + " point))([ .!].*)?")) return "driver_assigned";
+      if (has(
+          "(?iu)(looking for (?:your |a )?(?:ride|driver)|finding (?:your |a"
+              + " )?(?:ride|driver)|matching you with a driver|searching for (?:your |a )?driver)(["
+              + " .!…].*)?")) return "searching_driver";
+      return "";
+    }
+  }
+}
