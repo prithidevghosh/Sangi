@@ -1,0 +1,10 @@
+// Only the local API origin, its public TLS certificate and a scoped development
+// credential are compiled into Android. This script never reads the server .env.
+def local = new Properties()
+def configFile = new File(sanghiRepoRoot, '.sangi-local/android.properties')
+if (configFile.isFile()) configFile.withInputStream { local.load(it) }
+android.defaultConfig {
+    buildConfigField 'String', 'API_ORIGIN', groovy.json.JsonOutput.toJson(local.getProperty('origin', 'https://localhost:8791'))
+    buildConfigField 'String', 'DEVICE_CREDENTIAL', groovy.json.JsonOutput.toJson(local.getProperty('credential', ''))
+    buildConfigField 'String', 'API_CERT', groovy.json.JsonOutput.toJson(local.getProperty('certificate', ''))
+}
