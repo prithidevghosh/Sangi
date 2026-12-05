@@ -29,3 +29,46 @@ class ApiTest(unittest.TestCase):
                 204,
             )
             self.assertIsNone(c.get("/v1/ride", headers=h).json()["pending_operation"])
+
+    def test_stream_token_is_one_use_and_separate_from_device_credentials(self):
+        from unittest.mock import patch
+        from starlette.websockets import WebSocketDisconnect
+
+        async def hold(session):
+            await session.phone.send_json({"type": "ready"})
+            await session.phone.receive_text()
+
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch("backend.api.VoiceSession.run", hold),
+        ):
+            key = "device-example"
+            app = create_app(
+                devices={hashlib.sha256(key.encode()).hexdigest(): "owner"},
+                read_key=lambda: "fixture",
+                db=Path(d) / "state",
+            )
+            with TestClient(app) as client:
+                auth = {"Authorization": "Bearer " + key}
+                lease = client.post("/v1/voice/sessions", headers=auth).json()
+                path = f"/v1/voice/sessions/{lease['id']}/stream"
+                token = {"Authorization": "Bearer " + lease["stream_token"]}
+                with (
+                    self.assertRaises(WebSocketDisconnect),
+                    client.websocket_connect(path, headers=auth),
+                ):
+                    pass
+                with client.websocket_connect(path, headers=token) as stream:
+                    self.assertEqual(stream.receive_json()["type"], "ready")
+                    with (
+                        self.assertRaises(WebSocketDisconnect),
+                        client.websocket_connect(path, headers=token),
+                    ):
+                        pass
+                    stream.send_text("finished")
+                with (
+                    self.assertRaises(WebSocketDisconnect),
+                    client.websocket_connect(path, headers=token),
+                ):
+                    pass
+                self.assertEqual(client.get("/v1/ride", headers=token).status_code, 401)
