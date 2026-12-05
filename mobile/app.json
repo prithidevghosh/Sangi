@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Sanghi",
+    "slug": "sanghi",
+    "version": "0.1.0",
+    "scheme": "sanghi",
+    "platforms": [
+      "android"
+    ],
+    "newArchEnabled": false,
+    "android": {
+      "package": "in.sanghi.mobile",
+      "allowBackup": false
+    },
+    "plugins": [
+      "expo-dev-client",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 28
+          }
+        }
+      ],
+      "./plugins/withSanghiAndroid"
+    ]
+  }
+}

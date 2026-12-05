@@ -1,0 +1,36 @@
+plugins {
+    id 'com.android.library'
+    id 'expo-module-gradle-plugin'
+}
+group = 'in.sanghi'
+version = '0.1.0'
+
+def nativeMain = new File(projectDir, '../../../../app/src/main')
+android {
+    namespace 'in.sanghi.ride'
+    buildFeatures { buildConfig true }
+    defaultConfig {
+        versionName "0.1.0"
+        versionCode 1
+        minSdk 28
+        buildConfigField 'String', 'RIDE_PACKAGE', '"com.ubercab"'
+        buildConfigField 'String', 'VOICE_URL', '"wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"'
+    }
+    buildTypes {
+        rideQa {
+            initWith debug
+            matchingFallbacks = ['debug']
+            buildConfigField 'String', 'RIDE_PACKAGE', '"in.sanghi.fixture"'
+            buildConfigField 'String', 'VOICE_URL', '"ws://127.0.0.1:8786/test"'
+        }
+    }
+    sourceSets.main {
+        java.srcDir new File(nativeMain, 'java')
+        res.srcDir new File(nativeMain, 'res')
+        assets.srcDir new File(nativeMain, 'assets')
+    }
+}
+dependencies {
+    implementation 'com.facebook.react:react-android'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+}
