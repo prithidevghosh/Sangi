@@ -1,0 +1,97 @@
+# Sanghi
+
+Sanghi helps an older adult book an Uber by speaking to their Android phone. A rider can say **“मुझे मंदिर जाना है”**, clarify which temple they mean, hear Uber’s actual pickup and fare, and decide whether to book. The rider supplies an address or landmark in conversation. Sanghi reads the matches visible in Uber.
+
+## Try a ride
+
+Open **Sanghi → Talk to Sanghi**. On first use, allow microphone access and enable **Sanghi ride assistance** in Android Accessibility. Uber must already be signed in, with location, pickup and payment available. Use Uber’s English interface for this prototype. Gemini Live handles the spoken conversation, including mixed-language requests.
+
+| What the rider says or sees | What Sanghi does |
+|---|---|
+| “Mujhe ek Uber chahiye.” | Asks where the rider wants to go. |
+| A place has two branches | Reads the visible address options and asks which branch is correct. |
+| The rider picks the second address | Checks that Uber still shows those options, selects the branch and reads the pickup, destination, vehicle and fare. |
+| The fare changes before the tap | Reads the new fare and waits for another spoken approval. |
+| Uber shows “Looking for a driver” | Reports that a request is in progress. Driver assignment requires separate evidence on Uber’s screen. |
+
+The first phone trial can end by declining the fare. A spoken approval in the real Uber app can dispatch a paid ride.
+
+## How it works
+
+```mermaid
+flowchart LR
+  Rider((Rider)) <-->|Speech| Phone[Android / Expo development client]
+  Phone <-->|HTTPS session + secure WebSocket| API[FastAPI backend]
+  API <-->|Live audio and tool calls| Gemini[Gemini Live]
+  API -->|Reserve before booking| DB[(SQLite booking checkpoint)]
+  Phone <-->|Read visible controls and perform approved taps| Uber[Uber Android app]
+```
+
+The backend holds the Gemini credential, configures the model and its tools, and manages the ride state. It selects the vehicle from observed offers, issues short-lived approval tickets and records a booking operation before asking the device to submit. Android captures and plays audio, operates Uber and verifies the focused window and exact quote immediately before tapping. Both sides retain a checkpoint when the outcome is uncertain. [API and implementation guide](preparation.md)
+
+## Run the backend
+
+Use Python 3.11+, OpenSSL, and a trusted local Wi-Fi network. On macOS, from the checkout:
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r backend/requirements.txt
+.venv/bin/python tools/configure_backend.py --host "$(ipconfig getifaddr en0)"
+```
+
+Set **`GEMINI_API_KEY`** in the generated **`.env`** at the repository root. It needs access to `gemini-3.1-flash-live-preview`. The backend reads it when a session starts. Riders only grant Android permissions. Get a key from [Google AI Studio](https://aistudio.google.com/app/apikey).
+
+```sh
+.venv/bin/python -m backend.main
+```
+
+Open `https://<Mac-Wi-Fi-IP>:8791/docs` for the OpenAPI reference. The local TLS certificate is under `.sangi-local/cert.pem`. To check readiness with its certificate:
+
+```sh
+curl --cacert .sangi-local/cert.pem "https://$(ipconfig getifaddr en0):8791/readyz"
+```
+
+## Develop on Android
+
+Use Node.js 22 or 24, Android Studio’s JDK, Android SDK 36, NDK 28.2.13676358 and CMake 3.22.1. Configure the backend **before building** so the development APK trusts the correct server and has its scoped device credential. The example targets ARM64 phones.
+
+```sh
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+export PATH="$ANDROID_HOME/platform-tools:$PATH"
+cd mobile
+npm ci
+npx expo prebuild --platform android --no-install
+(cd android && ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a)
+npm start -- --port 8081
+```
+
+For the first install, run the following in another terminal at the repository root. Scan the setup image from **Developer options → Wireless debugging → Pair device with QR code** on Android 11+. An authorised USB device can use `--device SERIAL` instead.
+
+```sh
+.venv/bin/pip install -r tools/requirements.txt
+.venv/bin/python tools/expo_phone.py --server "http://$(ipconfig getifaddr en0):8081"
+```
+
+After installation, the **Expo project QR** opens Sanghi’s custom client. Fast Refresh updates React Native UI edits. Keep the backend and Metro running. Native accessibility and audio-service changes need a new development build. Expo Go does not include Sanghi’s native Uber service. [Expo development builds](https://docs.expo.dev/develop/development-builds/use-development-builds/)
+
+## Test it
+
+```sh
+.venv/bin/pip install -r backend/requirements-test.txt
+.venv/bin/python -m unittest discover -s tests/backend
+```
+
+The Android suite exercises the client, backend, microphone transport and a separate Android ride fixture. A controlled Gemini protocol peer supplies the speech transcripts and tool calls. It checks destination selection, fare changes, refusal, foreground loss, duplicate requests and restart recovery. A signed-in phone and a valid Gemini key are required to verify live speech and real dispatch. [Emulator commands and physical acceptance test](preparation.md)
+
+## Project map
+
+| Directory | Responsibility |
+|---|---|
+| `backend/` | HTTP API, WebSocket sessions, Gemini integration, ride decisions and persistent booking interlock |
+| `app/` | Shared Android audio, accessibility execution, foreground and fare checks |
+| `mobile/` | Expo development client, React Native screen and native bridge |
+| `ride-fixture/`, `tests/` | Isolated Android ride app, emulator harness and backend tests |
+| `tools/` | Local TLS configuration, development-client installation and QR generation |
+
+This build provisions one development identity for a trusted phone and runs one API worker. Public service deployment needs individual rider/device authentication and shared session coordination. Keep generated APKs and credentials private.
