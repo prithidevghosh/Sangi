@@ -82,7 +82,16 @@ adb -s emulator-5572 install -r mobile/android/app/build/outputs/apk/rideQa/app-
 
 The harness starts an actual FastAPI server on port 8790 with a disposable SQLite database. A Gemini protocol fixture on port 8786 receives the server’s setup and microphone frames, then produces timed model events. A separate Android fixture renders searchable places and rides, updates prices and independently counts request taps. The backend and the UI communicate over the same session API as the handset build. Run the last command without `--expo` to exercise the standalone Android entry point.
 
-## Evidence and remaining device test
+## Verification record
+
+| Check | Observed result |
+|---|---|
+| API and policy unit suite | Six tests passed, covering device authentication, missing provider configuration, conflicting sessions, token scope and replay, refusal, expired approval, mismatched quotes and durable reservation after a lost receipt. |
+| Android integration | Ten Expo emulator scenarios passed against the FastAPI backend, local Gemini protocol peer and Android ride fixture. The standalone Android entry point also passed booking, changed fare, uncertain result and restart recovery. |
+| Shipped developer client and HTTPS | A clean install showed **Ready when you are**, opened Settings without a key prompt, and reached the provisioned backend over TLS. With the server key empty, Talk correctly surfaced the backend’s HTTP 503 configuration state. |
+| Live acceptance | No provider key was configured during verification. The emulator lacked a signed-in Uber account. Live speech and paid dispatch are still unverified. |
+
+## Remaining physical device test
 
 Emulator coverage includes selecting the second branch, a premature booking call, a changed price, replaced search results, a missing pickup, an explicit refusal, an unrecognised result, process restart, a two-step pickup, foreground loss and numeric confirmation in Bengali script. A duplicate call returns the previous result. Tests inspect the fixture’s request count. They do not measure live speech recognition, natural-language accuracy or dispatch through a real rider account.
 

@@ -2,6 +2,8 @@
 
 Sanghi helps an older adult book an Uber by speaking to their Android phone. A rider can say **“मुझे मंदिर जाना है”**, clarify which temple they mean, hear Uber’s actual pickup and fare, and decide whether to book. The rider supplies an address or landmark in conversation. Sanghi reads the matches visible in Uber.
 
+<img src="docs/media/sanghi-home.png" width="250" alt="Sanghi’s Android home screen with its illustrated ride ticket and Talk to Sanghi button">
+
 ## Try a ride
 
 Open **Sanghi → Talk to Sanghi**. On first use, allow microphone access and enable **Sanghi ride assistance** in Android Accessibility. Uber must already be signed in, with location, pickup and payment available. Use Uber’s English interface for this prototype. Gemini Live handles the spoken conversation, including mixed-language requests.
