@@ -1,18 +1,28 @@
 """Authoritative ride conversation. Android returns observations from accessible Uber views."""
+
 import json
 import secrets
 import time
 import unicodedata
 from pathlib import Path
 
+
 def normalize(text):
     text = unicodedata.normalize("NFC", text).casefold()
-    return " ".join("".join(" " if unicodedata.category(c)[0] in "PZ" else c for c in text).split())
+    return " ".join(
+        "".join(" " if unicodedata.category(c)[0] in "PZ" else c for c in text).split()
+    )
 
-YES = {normalize(x) for x in json.loads(Path(__file__).with_name("affirmations.json").read_text())}
+
+YES = {
+    normalize(x)
+    for x in json.loads(Path(__file__).with_name("affirmations.json").read_text())
+}
+
 
 def error(message, **fields):
     return {"ok": False, "message": message, **fields}
+
 
 class Ride:
     def __init__(self, device, store, execute):
@@ -58,7 +68,9 @@ class Ride:
             return await self.execute("stop", {})
         if name == "search_destination":
             if self.store.pending(self.device):
-                return error("A prior booking is unresolved. Check Uber before starting another.")
+                return error(
+                    "A prior booking is unresolved. Check Uber before starting another."
+                )
             if not self.reply.strip():
                 return error("Wait for the rider to speak.")
             address = args.get("address")
@@ -70,10 +82,21 @@ class Ride:
             if not result.get("ok"):
                 return result
             self.options = result["options"]
-            return {**self.ask("choose_destination"), "options": self.options,
-                    "instruction": "Read the exact options and ask which address the rider means."}
-        expected = {"confirm_destination":"choose_destination", "book_ride":"review"}.get(name)
-        if not expected or self.state != expected or args.get("ticket") != self.ticket or time.monotonic() >= self.expires:
+            return {
+                **self.ask("choose_destination"),
+                "options": self.options,
+                "instruction": "Read the exact options and ask which address the rider means.",
+            }
+        expected = {
+            "confirm_destination": "choose_destination",
+            "book_ride": "review",
+        }.get(name)
+        if (
+            not expected
+            or self.state != expected
+            or args.get("ticket") != self.ticket
+            or time.monotonic() >= self.expires
+        ):
             return error("Start a fresh review. This decision is no longer valid.")
         if not self.armed or not self.reply.strip():
             return error("Wait for a fresh answer after reading the details aloud.")
@@ -84,24 +107,47 @@ class Ride:
             index = args.get("number")
             if type(index) is not int or not 1 <= index <= len(self.options):
                 return error("Ask the rider to identify a listed address.")
-            chosen = self.options[index-1]
+            chosen = self.options[index - 1]
             self.reset()
-            seen = await self.execute("select", {"destination": chosen, "options": self.options})
+            seen = await self.execute(
+                "select", {"destination": chosen, "options": self.options}
+            )
             if not seen.get("ok"):
                 return seen
             offers = seen["products"]
-            def key(p): return normalize(p).replace(" ", "").removeprefix("uber")
+
+            def key(p):
+                return normalize(p).replace(" ", "").removeprefix("uber")
+
             preferred = key(self.vehicle or "Uber Go")
             product = next((p for p in offers if key(p) == preferred), None)
-            if not product and not self.vehicle and offers: product = offers[0]
-            if not product: return error("The requested vehicle is unavailable.", available=offers)
-            seen = await self.execute("quote", {"vehicle": product, "destination": chosen})
-            if not seen.get("ok"): return seen
-            self.quote = {k:seen[k] for k in ("pickup","destination","vehicle","fare")}
-            return {**self.ask("review"), **self.quote, "instruction":"Read the pickup, destination, vehicle and fare. Wait for a fresh yes."}
-        if heard not in YES and not (self.challenge and heard.isdecimal() and int(heard) == self.challenge and len(heard)==2):
+            if not product and not self.vehicle and offers:
+                product = offers[0]
+            if not product:
+                return error("The requested vehicle is unavailable.", available=offers)
+            seen = await self.execute(
+                "quote", {"vehicle": product, "destination": chosen}
+            )
+            if not seen.get("ok"):
+                return seen
+            self.quote = {
+                k: seen[k] for k in ("pickup", "destination", "vehicle", "fare")
+            }
+            return {
+                **self.ask("review"),
+                **self.quote,
+                "instruction": "Read the pickup, destination, vehicle and fare. Wait for a fresh yes.",
+            }
+        if heard not in YES and not (
+            self.challenge
+            and heard.isdecimal()
+            and int(heard) == self.challenge
+            and len(heard) == 2
+        ):
             self.challenge = 10 + secrets.randbelow(90)
-            return error(f"If the rider declined or corrected anything, stop. Otherwise ask for a fresh yes or this confirmation number in their language: {self.challenge}.")
+            return error(
+                f"If the rider declined or corrected anything, stop. Otherwise ask for a fresh yes or this confirmation number in their language: {self.challenge}."
+            )
         operation = self.ticket
         self.reset()
         if not self.store.reserve(self.device, operation):
@@ -111,5 +157,10 @@ class Ride:
             self.store.release(self.device, operation)
             if seen.get("changedFare"):
                 self.quote["fare"] = seen["changedFare"]
-                return {**self.ask("review"), **self.quote, "ok":False, "instruction":"The fare changed. Read the new quote and wait for another yes."}
+                return {
+                    **self.ask("review"),
+                    **self.quote,
+                    "ok": False,
+                    "instruction": "The fare changed. Read the new quote and wait for another yes.",
+                }
         return seen
