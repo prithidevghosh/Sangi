@@ -3,6 +3,11 @@ Run only on a disposable emulator. Requires websockets, adb, and the qa + fixtur
 """
 
 import argparse
+import sqlite3
+import sys
+import tempfile
+import urllib.request
+from pathlib import Path
 import asyncio
 import base64
 import json
@@ -134,6 +139,9 @@ def counts():
 
 
 def prepare(case, first):
+    # Every case models a fresh rider; the restart scenario within a case preserves both checkpoints.
+    with sqlite3.connect(TEST_DB) as db:
+        db.execute("DELETE FROM bookings")
     shell("settings", "put", "secure", "enabled_accessibility_services", ":")
     time.sleep(0.4)
     shell("am", "force-stop", QA)
@@ -170,11 +178,6 @@ def prepare(case, first):
     stored = ET.fromstring(shell("run-as", FIX, "cat", "shared_prefs/scenario.xml"))
     assert {n.get("name"): n.get("value") == "true" for n in stored} == flags
     open_test_app()
-    if first:
-        tap_text("Settings")
-        tap_text("Paste your Gemini API key")
-        shell("input", "text", "qa-fixture-placeholder")
-        tap_text("Save")
     tap_text("Talk to Sanghi")
 
 
@@ -350,7 +353,7 @@ async def run(cases):
         except Exception as e:  # noqa: BLE001 - report the server task exception to the test runner.
             await completed.put((0, e))
 
-    adb("reverse", "tcp:8786", "tcp:8786")
+    adb("reverse", "tcp:8790", "tcp:8790")
 
     def restart_after_uncertain():
         shell("settings", "put", "secure", "enabled_accessibility_services", ":")
@@ -395,4 +398,29 @@ if __name__ == "__main__":
     SERIAL = args.serial
     assert SERIAL.startswith("emulator-") and shell("getprop", "ro.kernel.qemu") == "1"
     assert all(c in SCENARIOS for c in args.cases)
-    asyncio.run(run(args.cases or SCENARIOS))
+    with tempfile.TemporaryDirectory() as folder:
+        TEST_DB = str(Path(folder) / "rides.sqlite3")
+        server = subprocess.Popen(
+            [
+                sys.executable,
+                str(Path(__file__).parent / "backend/fixture_server.py"),
+                TEST_DB,
+            ]
+        )
+        try:
+            for _ in range(60):
+                if server.poll() is not None:
+                    raise RuntimeError("Fixture API failed to start")
+                try:
+                    with urllib.request.urlopen(
+                        "http://127.0.0.1:8790/healthz", timeout=0.5
+                    ):
+                        break
+                except OSError:
+                    time.sleep(0.1)
+            else:
+                raise RuntimeError("Fixture API did not respond")
+            asyncio.run(run(args.cases or SCENARIOS))
+        finally:
+            server.terminate()
+            server.wait(8)
