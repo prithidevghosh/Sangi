@@ -1,6 +1,7 @@
 """Authoritative ride conversation. Android returns observations from accessible Uber views."""
 
 import json
+import re
 import secrets
 import time
 import unicodedata
@@ -18,6 +19,27 @@ YES = {
     normalize(x)
     for x in json.loads(Path(__file__).with_name("affirmations.json").read_text())
 }
+
+
+def valid_fare(value):
+    return (
+        isinstance(value, str)
+        and len(value) <= 24
+        and bool(
+            re.fullmatch(
+                r"(?:₹|INR|Rs\.?)\s*[0-9][0-9,]*(?:\.[0-9]{1,2})?", value, re.I
+            )
+        )
+    )
+
+
+def labels(value, limit):
+    return (
+        isinstance(value, list)
+        and 0 < len(value) <= limit
+        and all(isinstance(v, str) and 0 < len(v.strip()) <= 430 for v in value)
+        and len(set(value)) == len(value)
+    )
 
 
 def error(message, **fields):
@@ -81,6 +103,8 @@ class Ride:
             result = await self.execute("search", {"address": address.strip()})
             if not result.get("ok"):
                 return result
+            if not labels(result.get("options"), 4):
+                return error("Uber did not show a clear list of addresses.")
             self.options = result["options"]
             return {
                 **self.ask("choose_destination"),
@@ -131,7 +155,9 @@ class Ride:
             )
             if not seen.get("ok"):
                 return seen
-            offers = seen["products"]
+            offers = seen.get("products")
+            if not labels(offers, 32):
+                return error("Uber did not show identifiable ride options.")
 
             def key(p):
                 return normalize(p).replace(" ", "").removeprefix("uber")
@@ -147,6 +173,16 @@ class Ride:
             )
             if not seen.get("ok"):
                 return seen
+            if (
+                seen.get("vehicle") != product
+                or seen.get("destination") != chosen
+                or not isinstance(seen.get("pickup"), str)
+                or not seen["pickup"].strip()
+                or not valid_fare(seen.get("fare"))
+            ):
+                return error(
+                    "Could not verify the entire quote. Review the trip again."
+                )
             self.quote = {
                 k: seen[k] for k in ("pickup", "destination", "vehicle", "fare")
             }
@@ -172,7 +208,7 @@ class Ride:
         seen = await self.execute("submit", self.quote)
         if seen.get("noTap") is True:
             self.store.release(self.device, operation)
-            if seen.get("changedFare"):
+            if valid_fare(seen.get("changedFare")):
                 self.quote["fare"] = seen["changedFare"]
                 return {
                     **self.ask("review"),

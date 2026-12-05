@@ -100,6 +100,8 @@ class VoiceSession:
     async def from_phone(self):
         while True:
             msg = await self.phone.receive_json()
+            if not isinstance(msg, dict):
+                raise ValueError("invalid envelope")
             if msg.get("type") == "audio" and self.ready:
                 data = msg["data"]
                 if not isinstance(data, str) or not 0 < len(data) <= 16384:
