@@ -1,0 +1,398 @@
+"""Drive two isolated Android test apps through a local Gemini Live protocol double.
+Run only on a disposable emulator. Requires websockets, adb, and the qa + fixture APKs.
+"""
+
+import argparse
+import asyncio
+import base64
+import json
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+from websockets.asyncio.server import serve
+
+QA = "in.sanghi.ride.qa"
+FIX = "in.sanghi.fixture"
+SERIAL = ""
+SCENARIOS = (
+    "success",
+    "fare_change",
+    "wrong_address",
+    "decline",
+    "missing_pickup",
+    "uncertain",
+    "multi_step",
+    "unsupported_ui",
+    "spoken_code",
+)
+QUIET_AUDIO = base64.b64encode(b"\0" * 1920).decode()
+
+
+def adb(*args):
+    return subprocess.check_output(["adb", "-s", SERIAL, *args], text=True).strip()
+
+
+def shell(*args):
+    return adb("shell", *args)
+
+
+def open_test_app():
+    if QA == "in.sanghi.ride.qa":
+        shell("am", "start", "-W", "-n", QA + "/in.sanghi.ride.Home")
+        return
+    # Target the isolated Expo package explicitly even if the real build is installed.
+    adb("reverse", "tcp:8081", "tcp:8081")
+    shell(
+        "am",
+        "start",
+        "-W",
+        "-a",
+        "android.intent.action.VIEW",
+        "-p",
+        QA,
+        "-d",
+        "exp+sanghi://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8081",
+    )
+    for _ in range(18):
+        shell("uiautomator", "dump", "/sdcard/window.xml")
+        nodes = list(
+            ET.fromstring(adb("exec-out", "cat", "/sdcard/window.xml")).iter("node")
+        )
+        labels = {n.get("text") or n.get("content-desc") for n in nodes}
+        if "Close" in labels and any(
+            (label or "").startswith("Runtime version:") for label in labels
+        ):
+            tap_text("Close")
+        elif "Talk to Sanghi" in labels:
+            return
+        time.sleep(0.35)
+    raise AssertionError(f"Expo home did not open: {labels}")
+
+
+def tap_text(text):
+    for attempt in range(3):
+        xml = shell("uiautomator", "dump", "/sdcard/window.xml")
+        root = ET.fromstring(adb("exec-out", "cat", "/sdcard/window.xml"))
+        for node in root.iter("node"):
+            if text.casefold() in (
+                node.get("text", "").casefold(),
+                node.get("content-desc", "").casefold(),
+            ):
+                x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+                if text == "Talk to Sanghi":
+                    shell(
+                        "settings",
+                        "put",
+                        "secure",
+                        "enabled_accessibility_services",
+                        QA + "/in.sanghi.ride.RideAccess",
+                    )
+                    shell("settings", "put", "secure", "accessibility_enabled", "1")
+                    for attempt in range(12):
+                        if (
+                            "Bound services:{Service[label=Sanghi ride assistance"
+                            in shell("dumpsys", "accessibility")
+                        ):
+                            break
+                        if attempt == 4:
+                            shell(
+                                "settings",
+                                "put",
+                                "secure",
+                                "enabled_accessibility_services",
+                                ":",
+                            )
+                            time.sleep(0.5)
+                            shell(
+                                "settings",
+                                "put",
+                                "secure",
+                                "enabled_accessibility_services",
+                                QA + "/in.sanghi.ride.RideAccess",
+                            )
+                        time.sleep(0.3)
+                    else:
+                        raise AssertionError(
+                            "Android did not bind QA accessibility service"
+                        )
+                shell("input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+                return
+        time.sleep(0.25)
+    raise AssertionError(f"Missing UI control {text!r}: {xml}")
+
+
+def counts():
+    xml = (
+        shell("run-as", FIX, "cat", "shared_prefs/Fixture.xml")
+        if "Fixture.xml" in shell("run-as", FIX, "ls", "shared_prefs")
+        else ""
+    )
+    match = re.search(r'name="requests" value="(\d+)"', xml)
+    return int(match[1]) if match else 0
+
+
+def prepare(case, first):
+    shell("settings", "put", "secure", "enabled_accessibility_services", ":")
+    time.sleep(0.4)
+    shell("am", "force-stop", QA)
+    # Clear only these dedicated test packages, never user or production app data.
+    if first:
+        shell("pm", "clear", QA)
+    else:
+        shell("run-as", QA, "rm", "-f", "shared_prefs/ride.xml")
+    shell("pm", "clear", FIX)
+    shell("pm", "grant", QA, "android.permission.RECORD_AUDIO")
+    # Set the isolated fixture's starting conditions before its first Activity opens.
+    # Android can discard launch extras when another task quickly becomes foreground.
+    flags = {
+        "multi": case == "multi_step",
+        "missingPickup": case == "missing_pickup",
+        "unknown": case == "uncertain",
+    }
+    root = ET.Element("map")
+    for flag, enabled in flags.items():
+        ET.SubElement(root, "boolean", name=flag, value=str(enabled).lower())
+    shell("run-as", FIX, "mkdir", "-p", "shared_prefs")
+    subprocess.run(
+        [
+            "adb",
+            "-s",
+            SERIAL,
+            "shell",
+            "-T",
+            f"run-as {FIX} sh -c 'cat > shared_prefs/scenario.xml'",
+        ],
+        input=ET.tostring(root),
+        check=True,
+    )
+    stored = ET.fromstring(shell("run-as", FIX, "cat", "shared_prefs/scenario.xml"))
+    assert {n.get("name"): n.get("value") == "true" for n in stored} == flags
+    open_test_app()
+    if first:
+        tap_text("Settings")
+        tap_text("Paste your Gemini API key")
+        shell("input", "text", "qa-fixture-placeholder")
+        tap_text("Save")
+    tap_text("Talk to Sanghi")
+
+
+async def exercise(ws, case):
+    setup = json.loads(await ws.recv())["setup"]
+    assert setup["model"] == "models/gemini-3.1-flash-live-preview"
+    assert (
+        "inputAudioTranscription" in setup and setup["tools"][0]["functionDeclarations"]
+    )
+    await ws.send(json.dumps({"setupComplete": {}}))
+
+    async def send(packet):
+        await ws.send(json.dumps(packet, ensure_ascii=False))
+
+    received = 0
+
+    async def response():
+        nonlocal received
+        async with asyncio.timeout(28):
+            while True:
+                msg = json.loads(await ws.recv())
+                if "realtimeInput" in msg:
+                    assert (
+                        msg["realtimeInput"]["audio"]["mimeType"]
+                        == "audio/pcm;rate=16000"
+                    )
+                    received += 1
+                if "toolResponse" in msg:
+                    return msg["toolResponse"]["functionResponses"][0]["response"]
+
+    async def user(text):
+        await send({"serverContent": {"inputTranscription": {"text": text}}})
+
+    async def spoken_question():
+        await send(
+            {
+                "serverContent": {
+                    "modelTurn": {
+                        "parts": [
+                            {
+                                "inlineData": {
+                                    "mimeType": "audio/pcm;rate=24000",
+                                    "data": QUIET_AUDIO,
+                                }
+                            }
+                        ]
+                    },
+                    "turnComplete": True,
+                }
+            }
+        )
+        await asyncio.sleep(0.28)
+
+    async def tool(name, args, ident):
+        await send(
+            {"toolCall": {"functionCalls": [{"id": ident, "name": name, "args": args}]}}
+        )
+        return await response()
+
+    if case == "restart_after_uncertain":
+        await user("Please book it again")
+        decision = await tool(
+            "search_destination", {"address": "Blue Peacock Library"}, "new-session"
+        )
+        assert decision.get("ok") is False and "prior booking" in decision["message"], (
+            decision
+        )
+        assert counts() == 1
+        return received
+
+    await user("Book a ride to the Blue Peacock Library")
+    options = await tool(
+        "search_destination", {"address": "Blue Peacock Library"}, "search"
+    )
+    assert options.get("state") == "choose_destination", options
+    assert options["options"] == [
+        "Blue Peacock Library · North Gate, Bengaluru",
+        "Blue Peacock Library · South Gate, Bengaluru",
+    ], options
+    if case == "wrong_address":
+        shell(
+            "am",
+            "broadcast",
+            "-a",
+            FIX + ".CHANGE",
+            "-p",
+            FIX,
+            "--ez",
+            "replace",
+            "true",
+        )
+        await asyncio.sleep(0.4)
+    await spoken_question()
+    await user("दूसरा पता")
+    quote = await tool(
+        "confirm_destination", {"number": 2, "ticket": options["ticket"]}, "pick"
+    )
+    if case in ("wrong_address", "missing_pickup"):
+        assert not quote["ok"] and counts() == 0, quote
+        return received
+    assert (
+        quote["state"] == "review"
+        and quote["fare"] == "₹184"
+        and "South Gate" in quote["destination"]
+    ), quote
+    # A model emitting a booking tool without a fresh rider turn must have no effect.
+    premature = await tool("book_ride", {"ticket": quote["ticket"]}, "premature")
+    assert not premature["ok"] and counts() == 0, premature
+    await spoken_question()
+    if case == "decline":
+        await user("No, stop")
+        rejected = await tool(
+            "book_ride", {"ticket": quote["ticket"]}, "invalid-positive"
+        )
+        assert not rejected["ok"] and counts() == 0, rejected
+        await tool("stop_task", {}, "stop")
+        return received
+    if case == "unsupported_ui":
+        shell("input", "keyevent", "KEYCODE_HOME")
+        await asyncio.sleep(0.35)
+    if case == "fare_change":
+        shell(
+            "am", "broadcast", "-a", FIX + ".CHANGE", "-p", FIX, "--ei", "price", "220"
+        )
+        await asyncio.sleep(0.35)
+    if case == "spoken_code":
+        await user("I would like to confirm this booking")
+        gate = await tool("book_ride", {"ticket": quote["ticket"]}, "ask-for-code")
+        assert not gate["ok"] and counts() == 0, gate
+        code = re.search(r"language: ([0-9]{2})", gate["message"])[1]
+        await spoken_question()
+        await user(code.translate(str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")))
+    else:
+        await user("हाँ")
+    result = await tool("book_ride", {"ticket": quote["ticket"]}, "booking")
+    if case == "unsupported_ui":
+        assert not result["ok"] and counts() == 0, result
+        return received
+    if case == "fare_change":
+        assert result["fare"] == "₹220" and not result["ok"] and counts() == 0, result
+        await spoken_question()
+        await user("Yes")
+        result = await tool("book_ride", {"ticket": result["ticket"]}, "renewed")
+    if case == "uncertain":
+        assert result["state"] == "UNCERTAIN" and counts() == 1, result
+        await spoken_question()
+        await user("Try again")
+        next_result = await tool(
+            "search_destination", {"address": "Blue Peacock Library"}, "retry"
+        )
+        assert not next_result["ok"] and counts() == 1, next_result
+    else:
+        assert (
+            result["state"] in ("searching_driver", "driver_assigned") and counts() == 1
+        ), result
+        if case == "success":
+            duplicate = await tool("book_ride", {"ticket": quote["ticket"]}, "booking")
+            assert duplicate == result and counts() == 1, duplicate
+            await asyncio.sleep(2.7)
+            status = await tool("ride_status", {}, "status")
+            assert status["state"] == "driver_assigned", status
+    assert received > 0
+    return received
+
+
+async def run(cases):
+    completed = asyncio.Queue()
+    current = ""
+
+    async def handler(ws):
+        try:
+            await completed.put((await exercise(ws, current), None))
+        except Exception as e:  # noqa: BLE001 - report the server task exception to the test runner.
+            await completed.put((0, e))
+
+    adb("reverse", "tcp:8786", "tcp:8786")
+
+    def restart_after_uncertain():
+        shell("settings", "put", "secure", "enabled_accessibility_services", ":")
+        time.sleep(0.5)
+        shell("am", "force-stop", QA)
+        open_test_app()
+        tap_text("Talk to Sanghi")
+
+    async with serve(handler, "127.0.0.1", 8786):
+        for index, current in enumerate(cases):
+            await asyncio.to_thread(prepare, current, index == 0)
+            n, err = await asyncio.wait_for(completed.get(), 65)
+            if err:
+                raise err
+            print(f"PASS {current} ({n} microphone frames received)", flush=True)
+            if current == "uncertain":
+                current = "restart_after_uncertain"
+                await asyncio.to_thread(restart_after_uncertain)
+                n, err = await asyncio.wait_for(completed.get(), 40)
+                if err:
+                    raise err
+                print(
+                    f"PASS {current} (previous request count stayed at one)", flush=True
+                )
+            shell("settings", "put", "secure", "enabled_accessibility_services", ":")
+            await asyncio.sleep(0.6)
+            shell("am", "force-stop", QA)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--serial", required=True)
+    ap.add_argument(
+        "--expo",
+        action="store_true",
+        help="Use the isolated Expo rideQa client with Metro on port 8081.",
+    )
+    ap.add_argument("cases", nargs="*")
+    args = ap.parse_args()
+    if args.expo:
+        QA = "in.sanghi.mobile.qa"
+    SERIAL = args.serial
+    assert SERIAL.startswith("emulator-") and shell("getprop", "ro.kernel.qemu") == "1"
+    assert all(c in SCENARIOS for c in args.cases)
+    asyncio.run(run(args.cases or SCENARIOS))

@@ -1,0 +1,176 @@
+package in.sanghi.fixture;
+
+import android.app.Activity;
+import android.content.*;
+import android.os.*;
+import android.text.*;
+import android.view.View;
+import android.widget.*;
+
+/**
+ * Deliberately separate Android app for testing accessibility against real views without
+ * dispatching rides.
+ */
+public final class Fixture extends Activity {
+  LinearLayout page, results;
+  String query = "", chosen = "", product = "Uber Go", state = "home";
+  int price = 184;
+  boolean multi, missingPickup, unknownResult, replaceOptions, submitted;
+  final Handler ui = new Handler(Looper.getMainLooper());
+  final BroadcastReceiver controls =
+      new BroadcastReceiver() {
+        public void onReceive(Context c, Intent i) {
+          if (i.hasExtra("price")) {
+            price = i.getIntExtra("price", 184);
+            if (state.equals("quote")) quote();
+          }
+          if (i.hasExtra("replace")) {
+            replaceOptions = true;
+            if (state.equals("search")) suggest();
+          }
+        }
+      };
+
+  public void onCreate(Bundle b) {
+    super.onCreate(b);
+    var flags = getSharedPreferences("scenario", 0);
+    if (getIntent().hasExtra("multi"))
+      flags
+          .edit()
+          .putBoolean("multi", getIntent().getBooleanExtra("multi", false))
+          .putBoolean("missingPickup", getIntent().getBooleanExtra("missingPickup", false))
+          .putBoolean("unknown", getIntent().getBooleanExtra("unknown", false))
+          .commit();
+    multi = flags.getBoolean("multi", false);
+    missingPickup = flags.getBoolean("missingPickup", false);
+    unknownResult = flags.getBoolean("unknown", false);
+    var f = new IntentFilter("in.sanghi.fixture.CHANGE");
+    if (Build.VERSION.SDK_INT >= 33) registerReceiver(controls, f, Context.RECEIVER_EXPORTED);
+    else registerReceiver(controls, f);
+    base();
+    text("Ride test fixture");
+    button("Where to?", v -> search());
+  }
+
+  protected void onDestroy() {
+    unregisterReceiver(controls);
+    super.onDestroy();
+  }
+
+  void base() {
+    page = new LinearLayout(this);
+    page.setOrientation(1);
+    page.setPadding(32, 64, 32, 32);
+    setContentView(page);
+  }
+
+  void text(String v) {
+    var t = new TextView(this);
+    t.setText(v);
+    t.setTextSize(20);
+    page.addView(t);
+  }
+
+  Button button(String name, View.OnClickListener click) {
+    var b = new Button(this);
+    b.setAllCaps(false);
+    b.setText(name);
+    b.setOnClickListener(click);
+    page.addView(b);
+    return b;
+  }
+
+  void search() {
+    base();
+    state = "search";
+    text("Enter destination");
+    var input = new EditText(this);
+    input.setSingleLine(true);
+    input.setHint("Where to?");
+    page.addView(input);
+    results = new LinearLayout(this);
+    results.setId(R.id.search_results);
+    results.setOrientation(1);
+    page.addView(results);
+    input.addTextChangedListener(
+        new TextWatcher() {
+          public void beforeTextChanged(CharSequence s, int a, int c, int f) {}
+
+          public void afterTextChanged(Editable e) {}
+
+          public void onTextChanged(CharSequence s, int a, int b, int c) {
+            query = s.toString();
+            ui.removeCallbacksAndMessages(null);
+            ui.postDelayed(() -> suggest(), 350);
+          }
+        });
+  }
+
+  void suggest() {
+    results.removeAllViews();
+    if (query.isBlank()) return;
+    for (String branch : new String[] {"North Gate", "South Gate"}) {
+      String label = query + " · " + (replaceOptions ? "Revised " : "") + branch + ", Bengaluru";
+      Button row = new Button(this);
+      row.setId(View.generateViewId());
+      row.setAllCaps(false);
+      row.setText(label);
+      results.addView(row);
+      row.setOnClickListener(
+          v -> {
+            chosen = label;
+            quote();
+          });
+    }
+  }
+
+  void route() {
+    if (!missingPickup) text("Pickup: Lake Road Gate 2");
+    text("Destination: " + chosen);
+  }
+
+  void quote() {
+    state = "quote";
+    base();
+    route();
+    for (String p : new String[] {"Uber Go", "Uber Auto"}) {
+      var b =
+          button(
+              p + " · ₹" + (p.equals("Uber Go") ? price : price - 40),
+              v -> {
+                product = p;
+                quote();
+              });
+      b.setSelected(p.equals(product));
+    }
+    button(
+        "Choose " + product,
+        v -> {
+          if (multi) {
+            state = "pickup";
+            base();
+            route();
+            text(product + " · ₹" + price);
+            button("Confirm pickup", w -> submit());
+          } else submit();
+        });
+  }
+
+  void submit() {
+    submitted = true;
+    getPreferences(0)
+        .edit()
+        .putInt("requests", getPreferences(0).getInt("requests", 0) + 1)
+        .commit();
+    state = "submitted";
+    base();
+    text(unknownResult ? "Please wait" : "Looking for a driver");
+    if (!unknownResult)
+      ui.postDelayed(
+          () -> {
+            base();
+            text("Your driver is on the way");
+          },
+          2500);
+  }
+}
