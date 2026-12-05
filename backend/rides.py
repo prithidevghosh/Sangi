@@ -101,6 +101,23 @@ class Ride:
         if not self.armed or not self.reply.strip():
             return error("Wait for a fresh answer after reading the details aloud.")
         heard = normalize(self.reply)
+        if heard in {
+            "no",
+            "no stop",
+            "stop",
+            "cancel",
+            "no thanks",
+            "नहीं",
+            "नही",
+            "मत करो",
+            "না",
+            "نہیں",
+            "இல்லை",
+            "వద్దు",
+        }:
+            self.reset()
+            await self.execute("stop", {})
+            return error("The rider declined. Stop the request.")
         self.reply = ""
         self.armed = False
         if name == "confirm_destination":

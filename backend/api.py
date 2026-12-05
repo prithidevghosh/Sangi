@@ -5,23 +5,34 @@ import hashlib
 import secrets
 import time
 from uuid import uuid4
+from collections import deque
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi import (
     Depends,
     FastAPI,
-    Header,
     HTTPException,
     WebSocket,
     WebSocketDisconnect,
 )
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 from websockets.exceptions import WebSocketException
 from .store import BookingStore
 from .voice import GOOGLE, VoiceSession
 
 
 class Reconciliation(BaseModel):
-    checked_uber: bool
+    checked_uber: StrictBool
     operation: str
+
+
+class SessionLease(BaseModel):
+    id: str
+    stream_token: str
+    expires_in: int
+
+
+class RideCheckpoint(BaseModel):
+    pending_operation: str | None
 
 
 def create_app(*, devices, read_key, db, upstream=GOOGLE):
@@ -29,11 +40,13 @@ def create_app(*, devices, read_key, db, upstream=GOOGLE):
     store = BookingStore(db)
     sessions = {}
 
-    def device(authorization: str = Header(default="")):
-        raw = authorization.removeprefix("Bearer ")
+    starts = {}
+    bearer = HTTPBearer(auto_error=False)
+
+    def device(auth: HTTPAuthorizationCredentials | None = Depends(bearer)):
         identity = (
-            devices.get(hashlib.sha256(raw.encode()).hexdigest())
-            if raw != authorization
+            devices.get(hashlib.sha256(auth.credentials.encode()).hexdigest())
+            if auth
             else None
         )
         if not identity:
@@ -49,7 +62,13 @@ def create_app(*, devices, read_key, db, upstream=GOOGLE):
     async def health():
         return {"status": "ok"}
 
-    @app.get("/v1/ride")
+    @app.get("/readyz")
+    async def readiness():
+        if not read_key():
+            raise HTTPException(503, "Voice provider is not configured")
+        return {"status": "configured"}
+
+    @app.get("/v1/ride", response_model=RideCheckpoint)
     async def ride_state(owner: str = Depends(device)):
         return {"pending_operation": store.operation(owner)}
 
@@ -64,13 +83,20 @@ def create_app(*, devices, read_key, db, upstream=GOOGLE):
         store.release(owner, body.operation)
         return {"cleared": True}
 
-    @app.post("/v1/voice/sessions", status_code=201)
+    @app.post("/v1/voice/sessions", status_code=201, response_model=SessionLease)
     async def create(owner: str = Depends(device)):
         prune()
         if not read_key():
             raise HTTPException(503, "Voice provider is not configured")
         if any(s["owner"] == owner for s in sessions.values()):
             raise HTTPException(409, "Voice session already open")
+        now = time.monotonic()
+        recent = starts.setdefault(owner, deque())
+        while recent and recent[0] <= now - 60:
+            recent.popleft()
+        if len(recent) >= 12:
+            raise HTTPException(429, "Session limit reached; retry in a minute.")
+        recent.append(now)
         ident, token = str(uuid4()), secrets.token_urlsafe(32)
         sessions[ident] = {
             "owner": owner,
