@@ -6,7 +6,7 @@ import android.os.*;
 
 public final class Voice extends Service {
   static Voice active;
-  String caption = "Connecting to Gemini…";
+  String caption = "Connecting to Sanghi…";
   LiveSession live;
   RideFlow flow;
 
@@ -41,14 +41,8 @@ public final class Voice extends Service {
             .build());
     active = this;
     flow = new RideFlow(this);
-    String key = Vault.read(this);
-    if (key.isEmpty()) {
-      flow.message("Add your Gemini API key in Settings.");
-      stopSelf();
-      return START_NOT_STICKY;
-    }
     live = new LiveSession(this, flow);
-    live.open(key);
+    live.open();
     return START_NOT_STICKY;
   }
 

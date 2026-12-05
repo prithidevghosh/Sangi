@@ -13,16 +13,20 @@ android {
     buildTypes {
         debug {
             buildConfigField 'String', 'RIDE_PACKAGE', '"com.ubercab"'
-            buildConfigField 'String', 'VOICE_URL', '"wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"'
         }
         release { initWith debug; debuggable false; signingConfig null }
         qa {
             initWith debug
             applicationIdSuffix '.qa'
+            buildConfigField 'String', 'API_ORIGIN', '"http://127.0.0.1:8790"'
+            buildConfigField 'String', 'DEVICE_CREDENTIAL', '"fixture-only"'
+            buildConfigField 'String', 'API_CERT', '""'
             buildConfigField 'String', 'RIDE_PACKAGE', '"in.sanghi.fixture"'
-            buildConfigField 'String', 'VOICE_URL', '"ws://127.0.0.1:8786/test"'
         }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies { implementation 'com.squareup.okhttp3:okhttp:4.9.2' }
+
+ext.sanghiRepoRoot = rootProject.projectDir
+apply from: new File(sanghiRepoRoot, 'gradle/backend.gradle')

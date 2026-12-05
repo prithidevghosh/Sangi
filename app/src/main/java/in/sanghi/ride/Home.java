@@ -8,7 +8,6 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.*;
 import android.provider.Settings;
-import android.text.InputType;
 import android.view.*;
 import android.widget.*;
 
@@ -66,6 +65,7 @@ public final class Home extends Activity {
 
   public void onCreate(Bundle b) {
     super.onCreate(b);
+    getSharedPreferences("vault", 0).edit().clear().apply();
     serif = Typeface.createFromAsset(getAssets(), "type/InstrumentSerif-Regular.ttf");
     ScrollView scroll = new ScrollView(this);
     scroll.setFillViewport(true);
@@ -137,24 +137,13 @@ public final class Home extends Activity {
     String msg =
         prefs.getString("message", "Say an address or a landmark. I’ll read out Uber’s matches.");
     if (!msg.contentEquals(details.getText())) details.setText(msg);
-    String state =
-        Voice.active != null
-            ? Voice.active.caption
-            : VaultPresent() ? "Ready when you are" : "First, add your Gemini API key in Settings.";
+    String state = Voice.active != null ? Voice.active.caption : "Ready when you are";
     if (!state.contentEquals(status.getText())) status.setText(state);
     String action = Voice.active == null ? "Talk to Sanghi" : "End voice session";
     if (!action.contentEquals(button.getText())) button.setText(action);
   }
 
-  boolean VaultPresent() {
-    return getSharedPreferences("vault", 0).contains("value");
-  }
-
   void begin() {
-    if (!VaultPresent()) {
-      settings();
-      return;
-    }
     if (RideAccess.current == null) {
       access();
       return;
@@ -190,79 +179,28 @@ public final class Home extends Activity {
   void settings() {
     LinearLayout l = column();
     l.setPadding(dp(22), dp(12), dp(22), 0);
-    l.addView(label("Gemini API key", 19, INK));
-    gap(l, 6);
-    EditText key = new EditText(this);
-    key.setSingleLine();
-    key.setHint(VaultPresent() ? "Saved on this phone" : "Paste your Gemini API key");
-    key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-    key.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-    l.addView(key);
     l.addView(
         label(
-            "Stored on this device. Audio and the ride details you review go to Google Gemini.",
-            15,
+            "Sanghi connects to its voice server when you tap Talk. The microphone stays active"
+                + " while you use Uber.",
+            16,
             MUTED));
     gap(l, 12);
     Button perm = new Button(this);
     perm.setAllCaps(false);
     perm.setText("Ride accessibility settings");
     l.addView(perm);
-    if (getSharedPreferences("ride", 0).getBoolean("pending", false)) {
-      Button clear = new Button(this);
-      clear.setAllCaps(false);
-      clear.setText("Review previous booking");
-      l.addView(clear);
-      clear.setOnClickListener(
-          v ->
-              new AlertDialog.Builder(this)
-                  .setTitle("Have you checked Uber?")
-                  .setMessage(
-                      "Only start a new request after checking your earlier ride in Uber. This does"
-                          + " not cancel a ride.")
-                  .setNegativeButton("Keep checkpoint", null)
-                  .setPositiveButton(
-                      "Checked · allow new ride",
-                      (dd, ww) -> {
-                        stopService(new Intent(this, Voice.class));
-                        getSharedPreferences("ride", 0)
-                            .edit()
-                            .remove("pending")
-                            .putString("message", "Ready for a new ride.")
-                            .apply();
-                        refresh();
-                      })
-                  .show());
-    }
-    var dialog =
+    var clear = new Button(this);
+    clear.setAllCaps(false);
+    clear.setText("Review previous booking");
+    l.addView(clear);
+    clear.setOnClickListener(v -> reviewCheckpoint());
+    var shown =
         new AlertDialog.Builder(this)
             .setTitle("Sanghi settings")
             .setView(l)
-            .setPositiveButton(
-                "Save",
-                (d, w) -> {
-                  String k = key.getText().toString().trim();
-                  if (k.isEmpty()) return;
-                  try {
-                    Vault.save(this, k);
-                    refresh();
-                  } catch (Exception e) {
-                    Toast.makeText(this, "Couldn’t store key on this phone.", Toast.LENGTH_LONG)
-                        .show();
-                  }
-                })
-            .setNegativeButton("Close", null);
-    if (VaultPresent())
-      dialog.setNeutralButton(
-          "Remove key",
-          (d, w) -> {
-            stopService(new Intent(this, Voice.class));
-            try {
-              Vault.save(this, "");
-            } catch (Exception ignored) {
-            }
-          });
-    var shown = dialog.create();
+            .setNegativeButton("Close", null)
+            .create();
     if (openedForControls()) shown.setOnDismissListener(d -> finish());
     shown.show();
     shown.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -272,6 +210,76 @@ public final class Home extends Activity {
           shown.dismiss();
           access();
         });
+  }
+
+  void reviewCheckpoint() {
+    if (Voice.active != null) {
+      Toast.makeText(this, "End the voice session and check Uber first.", Toast.LENGTH_LONG).show();
+      return;
+    }
+    Backend.http
+        .dispatcher()
+        .executorService()
+        .execute(
+            () -> {
+              try {
+                var checkpoint = Backend.request("GET", "/v1/ride", null);
+                String operation =
+                    checkpoint.isNull("pending_operation")
+                        ? ""
+                        : checkpoint.getString("pending_operation");
+                runOnUiThread(
+                    () -> {
+                      if (isFinishing() || isDestroyed()) return;
+                      new AlertDialog.Builder(this)
+                          .setTitle("Have you checked Uber?")
+                          .setMessage(
+                              "Only allow a new request after checking your previous ride in Uber.")
+                          .setNegativeButton("Keep checkpoint", null)
+                          .setPositiveButton(
+                              "Checked · allow new ride",
+                              (d, w) ->
+                                  Backend.http
+                                      .dispatcher()
+                                      .executorService()
+                                      .execute(
+                                          () -> {
+                                            try {
+                                              if (!operation.isEmpty())
+                                                Backend.request(
+                                                    "POST",
+                                                    "/v1/ride/reconcile",
+                                                    RideFlow.json(
+                                                        "checked_uber",
+                                                        true,
+                                                        "operation",
+                                                        operation));
+                                              getSharedPreferences("ride", 0)
+                                                  .edit()
+                                                  .remove("pending")
+                                                  .putString("message", "Ready for a new ride.")
+                                                  .commit();
+                                              runOnUiThread(this::refresh);
+                                            } catch (Exception ex) {
+                                              checkpointError();
+                                            }
+                                          }))
+                          .show();
+                    });
+              } catch (Exception ex) {
+                checkpointError();
+              }
+            });
+  }
+
+  void checkpointError() {
+    runOnUiThread(
+        () ->
+            Toast.makeText(
+                    this,
+                    "Couldn’t verify the checkpoint. Check the server connection.",
+                    Toast.LENGTH_LONG)
+                .show());
   }
 
   protected void onResume() {

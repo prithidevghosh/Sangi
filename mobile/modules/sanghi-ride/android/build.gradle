@@ -14,14 +14,15 @@ android {
         versionCode 1
         minSdk 28
         buildConfigField 'String', 'RIDE_PACKAGE', '"com.ubercab"'
-        buildConfigField 'String', 'VOICE_URL', '"wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"'
     }
     buildTypes {
         rideQa {
             initWith debug
             matchingFallbacks = ['debug']
+            buildConfigField 'String', 'API_ORIGIN', '"http://127.0.0.1:8790"'
+            buildConfigField 'String', 'DEVICE_CREDENTIAL', '"fixture-only"'
+            buildConfigField 'String', 'API_CERT', '""'
             buildConfigField 'String', 'RIDE_PACKAGE', '"in.sanghi.fixture"'
-            buildConfigField 'String', 'VOICE_URL', '"ws://127.0.0.1:8786/test"'
         }
     }
     sourceSets.main {
@@ -34,3 +35,6 @@ dependencies {
     implementation 'com.facebook.react:react-android'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 }
+
+ext.sanghiRepoRoot = new File(projectDir, '../../../..')
+apply from: new File(sanghiRepoRoot, 'gradle/backend.gradle')

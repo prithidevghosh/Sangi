@@ -27,7 +27,7 @@ final class RideFlow {
   final SharedPreferences prefs;
   Stage stage;
   int generation;
-  String query = "", preferred = "", chosen = "", pickup = "", fare = "", product = "", ticket = "";
+  String query = "", chosen = "", pickup = "", fare = "", product = "";
   List<String> shown = List.of();
   long deadline;
   boolean duplicateName;
@@ -54,14 +54,12 @@ final class RideFlow {
 
   void pause() {
     generation++;
-    ticket = "";
     if (prefs.getBoolean("pending", false)) stage = Stage.UNCERTAIN;
     else stage = Stage.IDLE;
   }
 
   void finishError(Reply cb, String why) {
     generation++;
-    ticket = "";
     stage = prefs.getBoolean("pending", false) ? Stage.UNCERTAIN : Stage.IDLE;
     message(why);
     cb.send(json("ok", false, "message", why, "state", stage.name()));
@@ -94,36 +92,23 @@ final class RideFlow {
     return a == null ? null : a.screen();
   }
 
-  String nonce() {
-    return UUID.randomUUID().toString();
-  }
-
-  void handle(String name, JSONObject a, boolean heard, Reply cb) {
-    switch (name) {
-      case "search_destination" -> {
-        if (!heard) {
-          cb.send(json("ok", false, "message", "Wait for the rider to speak."));
-          return;
-        }
-        search(a.optString("address").trim(), a.optString("vehicle").trim(), cb);
-      }
-      case "confirm_destination" -> select(a, heard, cb);
-      case "book_ride" -> book(a, heard, cb);
-      case "ride_status" -> status(cb);
-      case "stop_task" -> {
+  void execute(String action, JSONObject args, Reply cb) {
+    switch (action) {
+      case "search" -> search(args.optString("address"), cb);
+      case "select" -> select(args, cb);
+      case "quote" -> quote(args, cb);
+      case "submit" -> book(args, cb);
+      case "status" -> status(cb);
+      case "stop" -> {
         pause();
-        String m =
-            prefs.getBoolean("pending", false)
-                ? "Stopped assisting. Check the existing request in Uber."
-                : "Stopped. No booking tap was sent.";
-        message(m);
-        cb.send(json("ok", true, "message", m));
+        message("Stopped assisting. Check Uber for any existing request.");
+        cb.send(json("ok", true));
       }
-      default -> cb.send(json("ok", false, "message", "Unknown tool."));
+      default -> cb.send(json("ok", false, "message", "Unknown device command."));
     }
   }
 
-  void search(String address, String vehicle, Reply cb) {
+  void search(String address, Reply cb) {
     if (prefs.getBoolean("pending", false)) {
       cb.send(
           json(
@@ -142,10 +127,8 @@ final class RideFlow {
       return;
     }
     generation++;
-    ticket = "";
     stage = Stage.SEARCHING;
     query = address;
-    preferred = vehicle;
     chosen = "";
     var launch = ctx.getPackageManager().getLaunchIntentForPackage(BuildConfig.RIDE_PACKAGE);
     if (launch == null) {
@@ -192,22 +175,9 @@ final class RideFlow {
           }
           if (SystemClock.elapsedRealtime() - first[0] < 550) return false;
           shown = opts;
-          ticket = nonce();
           stage = Stage.DESTINATIONS;
           message("Is this your destination?\n" + String.join("\n", shown));
-          cb.send(
-              json(
-                  "ok",
-                  true,
-                  "state",
-                  "choose_destination",
-                  "ticket",
-                  ticket,
-                  "options",
-                  new JSONArray(shown),
-                  "instruction",
-                  "Read these exact Uber dropdown addresses and ask which destination is correct."
-                      + " Wait for the rider."));
+          cb.send(json("ok", true, "options", new JSONArray(shown)));
           return true;
         },
         () ->
@@ -223,24 +193,12 @@ final class RideFlow {
     return l;
   }
 
-  boolean guard(Stage want, JSONObject a, boolean heard, Reply cb) {
-    if (stage != want || !heard || ticket.isEmpty() || !ticket.equals(a.optString("ticket"))) {
-      cb.send(
-          json(
-              "ok",
-              false,
-              "message",
-              "A current review and a new spoken user answer are required."));
-      return false;
-    }
-    return true;
-  }
-
-  void select(JSONObject a, boolean heard, Reply cb) {
-    if (!guard(Stage.DESTINATIONS, a, heard, cb)) return;
-    int i = a.optInt("number", 0) - 1;
-    if (i < 0 || i >= shown.size()) {
-      cb.send(json("ok", false, "message", "Ask the user to choose a listed number."));
+  void select(JSONObject a, Reply cb) {
+    int i = shown.indexOf(a.optString("destination"));
+    if (stage != Stage.DESTINATIONS
+        || i < 0
+        || !new JSONArray(shown).toString().equals(String.valueOf(a.optJSONArray("options")))) {
+      finishError(cb, "The selected address is no longer displayed.");
       return;
     }
     var s = screen();
@@ -262,25 +220,33 @@ final class RideFlow {
       return;
     }
     stage = Stage.SELECTING;
-    ticket = "";
+    await(
+        15000,
+        () -> {
+          var view = screen();
+          if (view == null || !view.showsDestination(chosen, duplicateName)) return false;
+          var products = new JSONArray();
+          for (var offer : view.offers()) products.put(offer.product());
+          if (products.length() == 0) return false;
+          cb.send(json("ok", true, "products", products));
+          return true;
+        },
+        () -> finishError(cb, "The ride options could not be read in Uber."));
+  }
+
+  void quote(JSONObject args, Reply cb) {
+    if (stage != Stage.SELECTING || !chosen.equals(args.optString("destination"))) {
+      finishError(cb, "The destination changed.");
+      return;
+    }
     final String[] selected = {""};
     await(
         15000,
         () -> {
           var view = screen();
           if (view == null || !view.showsDestination(chosen, duplicateName)) return false;
-          var offers = view.offers();
-          if (offers.isEmpty()) return false;
-          var offer = choose(offers, preferred);
-          if (offer == null) {
-            finishError(
-                cb,
-                "That ride type isn’t available. Uber shows "
-                    + offers.stream()
-                        .map(o -> o.product())
-                        .collect(java.util.stream.Collectors.joining(", ")));
-            return true;
-          }
+          var offer = exactOffer(view, args.optString("vehicle"));
+          if (offer == null) return false;
           if (view.pickup().isBlank() || view.commit() == null) return false;
           if (!selectedFor(view, offer)) {
             if (selected[0].isEmpty()) {
@@ -292,7 +258,6 @@ final class RideFlow {
           product = offer.product();
           fare = offer.fare();
           pickup = view.pickup();
-          ticket = nonce();
           deadline = SystemClock.elapsedRealtime() + 90000;
           stage = Stage.REVIEW;
           message(product + " · " + fare + "\n" + pickup + " → " + chosen);
@@ -300,10 +265,6 @@ final class RideFlow {
               json(
                   "ok",
                   true,
-                  "state",
-                  "review",
-                  "ticket",
-                  ticket,
                   "pickup",
                   pickup,
                   "destination",
@@ -311,10 +272,7 @@ final class RideFlow {
                   "vehicle",
                   product,
                   "fare",
-                  fare,
-                  "instruction",
-                  "Read all four details aloud, ask whether to book, and wait for a fresh yes."
-                      + " Never infer it from the earlier destination selection."));
+                  fare));
           return true;
         },
         () ->
@@ -324,17 +282,9 @@ final class RideFlow {
                     + " Please review them in Uber."));
   }
 
-  static RideAccess.Screen.Offer choose(List<RideAccess.Screen.Offer> list, String desired) {
-    String want = RideAccess.norm(desired).replace(" ", "");
-    if (!want.isEmpty())
-      for (var offer : list) {
-        String v = RideAccess.norm(offer.product()).replace(" ", "");
-        if (v.equals(want) || v.equals("uber" + want)) return offer;
-      }
-    if (!want.isEmpty()) return null;
-    for (var offer : list)
-      if (RideAccess.norm(offer.product()).replace(" ", "").equals("ubergo")) return offer;
-    return list.get(0);
+  static RideAccess.Screen.Offer exactOffer(RideAccess.Screen screen, String product) {
+    for (var offer : screen.offers()) if (offer.product().equals(product)) return offer;
+    return null;
   }
 
   boolean selectedFor(RideAccess.Screen s, RideAccess.Screen.Offer o) {
@@ -348,41 +298,39 @@ final class RideFlow {
     return o.row().action.isSelected() || o.row().action.isChecked();
   }
 
-  void book(JSONObject a, boolean heard, Reply cb) {
-    if (!guard(Stage.REVIEW, a, heard, cb)) return;
+  void book(JSONObject a, Reply cb) {
+    if (stage != Stage.REVIEW
+        || prefs.getBoolean("pending", false)
+        || !chosen.equals(a.optString("destination"))
+        || !pickup.equals(a.optString("pickup"))
+        || !product.equals(a.optString("vehicle"))
+        || !fare.equals(a.optString("fare"))) {
+      cb.send(json("ok", false, "noTap", true, "message", "The phone cannot verify this quote."));
+      return;
+    }
     var s = screen();
-    var o = s == null ? null : choose(s.offers(), product);
+    var o = s == null ? null : exactOffer(s, product);
     if (o == null
         || !selectedFor(s, o)
         || !s.showsDestination(chosen, duplicateName)
         || !pickup.equals(s.pickup())
         || SystemClock.elapsedRealtime() > deadline) {
-      finishError(cb, "The route or ride review changed or expired. Please review the trip again.");
-      return;
-    }
-    if (!fare.equals(o.fare())) {
-      fare = o.fare();
-      ticket = nonce();
-      deadline = SystemClock.elapsedRealtime() + 90000;
-      message("Fare changed to " + fare + ". A new yes is needed.");
+      stage = Stage.IDLE;
       cb.send(
           json(
               "ok",
               false,
-              "state",
-              "review",
-              "ticket",
-              ticket,
-              "pickup",
-              pickup,
-              "destination",
-              chosen,
-              "vehicle",
-              product,
-              "fare",
-              fare,
-              "instruction",
-              "Fare changed. Read the updated quote. Wait for a new spoken yes."));
+              "noTap",
+              true,
+              "message",
+              "The route or ride review changed or expired. Please review again."));
+      return;
+    }
+    if (!fare.equals(o.fare())) {
+      fare = o.fare();
+      deadline = SystemClock.elapsedRealtime() + 90000;
+      message("Fare changed to " + fare + ". A new yes is needed.");
+      cb.send(json("ok", false, "noTap", true, "changedFare", fare));
       return;
     }
     // Commit locally before a click. A crash or timeout must never replay an irreversible tap.
@@ -395,13 +343,13 @@ final class RideFlow {
       return;
     }
     stage = Stage.SUBMITTING;
-    ticket = "";
-    boolean sent = s.commit().tap();
+    var button = s.commit();
+    String firstButton = button.label;
+    boolean sent = button.tap();
     if (!sent) {
       finishError(cb, "Uber didn’t confirm receipt of the tap. Check the ride in Uber.");
       return;
     }
-    String firstButton = s.commit().label;
     boolean[] continued = {false};
     await(
         16000,

@@ -41,7 +41,6 @@ export default function App() {
     try {
       const current = await Ride.status();
       if (current.listening) await Ride.endVoice();
-      else if (!current.keySaved) await Ride.openControls(false);
       else if (!current.accessEnabled) await Ride.openControls(true);
       else {
         const mic = PermissionsAndroid.PERMISSIONS.RECORD_AUDIO;
@@ -59,8 +58,7 @@ export default function App() {
     }
   }
 
-  const hint = ride?.listening ? ride.caption : ride?.keySaved ? 'Ready when you are' :
-    'First, add your Gemini API key in Settings.';
+  const hint = ride?.listening ? ride.caption : 'Ready when you are';
   return (
     <SafeAreaProvider><SafeAreaView style={styles.screen}>
       <StatusBar barStyle="dark-content" backgroundColor={paper} />

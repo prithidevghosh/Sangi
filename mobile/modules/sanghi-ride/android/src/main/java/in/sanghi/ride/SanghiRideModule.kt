@@ -25,6 +25,7 @@ class SanghiRideModule : Module() {
         Name("SanghiRide")
 
         OnCreate {
+            context.getSharedPreferences("vault", 0).edit().clear().apply()
             val font = Typeface.createFromAsset(context.assets, "type/InstrumentSerif-Regular.ttf")
             ReactFontManager.getInstance().setTypeface("SanghiSerif", Typeface.NORMAL, font)
         }
@@ -34,7 +35,6 @@ class SanghiRideModule : Module() {
         AsyncFunction("status") {
             val voice = Voice.active
             mapOf(
-                "keySaved" to context.getSharedPreferences("vault", 0).contains("value"),
                 "accessEnabled" to (RideAccess.current != null),
                 "listening" to (voice != null),
                 "caption" to (voice?.caption ?: ""),
@@ -52,7 +52,6 @@ class SanghiRideModule : Module() {
 
         AsyncFunction("startVoice") {
             val activity = appContext.currentActivity ?: throw Exceptions.MissingActivity()
-            check(context.getSharedPreferences("vault", 0).contains("value")) { "Add your Gemini key in Settings." }
             check(RideAccess.current != null) { "Enable ride assistance in Android Settings." }
             check(activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 "Microphone access is needed to hear your request."
