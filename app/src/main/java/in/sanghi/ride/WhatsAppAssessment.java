@@ -116,7 +116,8 @@ public final class WhatsAppAssessment extends Activity {
 
   private void result(JSONObject row, String source) {
     boolean fraud = "high_risk".equals(row.optString("level"));
-    FamilyEvent.record(this, "message", fraud ? "whatsapp_fraud" : "whatsapp_review");
+    FamilyEvent.record(this, "message", fraud ? "whatsapp_fraud" : "whatsapp_review",
+        true, fraud ? row.optString("signal") : null);
     screen();
     label(row.optString("title"), 28);
     label(row.optString("reason"), 20);
