@@ -2,6 +2,7 @@
 Run only on a disposable emulator. Requires websockets, adb, and the qa + fixture APKs.
 """
 
+from linked_device_fixture import seed_linked_qa
 import argparse
 from contextlib import contextmanager, nullcontext
 import sqlite3
@@ -183,6 +184,7 @@ def prepare(case, first):
     # Clear only these dedicated test packages, never user or production app data.
     if first:
         shell("pm", "clear", QA)
+        seed_linked_qa(SERIAL)
     else:
         shell("run-as", QA, "rm", "-f", "shared_prefs/ride.xml", "shared_prefs/sangi_call_check.xml")
     if case == "saved_call_before_non_ac":

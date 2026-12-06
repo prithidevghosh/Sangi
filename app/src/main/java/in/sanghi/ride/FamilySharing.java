@@ -11,6 +11,16 @@ import java.util.function.Consumer;
 import org.json.JSONObject;
 
 public final class FamilySharing extends Activity {
+  static boolean linked(android.content.Context context) {
+    return !context.getSharedPreferences("family", MODE_PRIVATE).getString("member", "").isEmpty();
+  }
+
+  static boolean require(Activity activity) {
+    if (linked(activity)) return true;
+    activity.startActivity(new Intent(activity, FamilySharing.class));
+    return false;
+  }
+
   private LinearLayout page;
   private TextView status;
   private EditText code;
@@ -27,7 +37,9 @@ public final class FamilySharing extends Activity {
     scroll.addView(page);
     setContentView(scroll);
     show();
-    request("GET", "/device", null, this::remember);
+    request("GET", "/device", null, link -> {
+      if (!getSharedPreferences("family", 0).getString("member", "").equals(link.optString("member"))) remember(link);
+    });
   }
 
   private void remember(JSONObject link) {
@@ -38,7 +50,7 @@ public final class FamilySharing extends Activity {
 
   private void show() {
     page.removeAllViews();
-    button("Back to Settings", this::finish);
+    button("Back", this::finish);
     TextView heading = new TextView(this);
     heading.setText("Family sharing");
     heading.setTextSize(34);
@@ -52,10 +64,16 @@ public final class FamilySharing extends Activity {
     var prefs = getSharedPreferences("family", 0);
     if (!prefs.getString("member", "").isEmpty()) {
       status.setText("Sharing Sangi activity with " + prefs.getString("name", "your family") + ".");
-      button("Stop sharing", () -> request("DELETE", "/device", null, ignored -> remember(new JSONObject())));
+      button("Stop sharing", () -> new AlertDialog.Builder(this).setTitle("Leave this family?")
+          .setMessage("New activity will stop appearing in this family’s journal. Join a family again to use Sangi.")
+          .setNegativeButton("Stay connected", null)
+          .setPositiveButton("Leave family", (d, which) -> request("DELETE", "/device", null, ignored -> {
+            remember(new JSONObject());
+            stopService(new Intent(this, Voice.class));
+          })).show());
       return;
     }
-    status.setText("Scan the code on your family member’s dashboard or enter their pairing code.");
+    status.setText("Join a family to use Sangi. Ask a family member to open their dashboard and add you. Then scan their QR code or type the invitation below.");
     code = new EditText(this);
     code.setSingleLine(true);
     code.setHint("Pairing code");
@@ -76,7 +94,7 @@ public final class FamilySharing extends Activity {
   @Override protected void onActivityResult(int request, int result, Intent intent) {
     super.onActivityResult(request, result, intent);
     var scan = IntentIntegrator.parseActivityResult(request, result, intent);
-    if (scan != null && scan.getContents() != null) check(scan.getContents());
+    if (scan != null && scan.getContents() != null) { code.setText(scan.getContents()); check(scan.getContents()); }
   }
 
   static String normalize(String text) {
@@ -93,9 +111,9 @@ public final class FamilySharing extends Activity {
     request("POST", "/invitation", body, invite -> new AlertDialog.Builder(this)
         .setTitle("Share activity with " + invite.optString("family") + "?")
         .setMessage("You will appear as " + invite.optString("member")
-            + ". They will see when you use Sangi for voice, rides, YouTube and safety checks. You can stop sharing here.")
+            + ". They will see when you use Sangi for voice, rides, YouTube and safety checks. They see the app, action and time. Your words, addresses, message text and codes stay out of the family journal. You can leave here at any time.")
         .setNegativeButton("Cancel", null)
-        .setPositiveButton("Start sharing", (dialog, which) -> request("POST", "/device", body, this::remember))
+        .setPositiveButton("Start sharing", (dialog, which) -> request("POST", "/device", body, joined -> { remember(joined); finish(); }))
         .show());
   }
 
@@ -113,7 +131,12 @@ public final class FamilySharing extends Activity {
         android.util.Log.w("FamilySharing", method + " " + path + " failed: " + e.getClass().getSimpleName());
         runOnUiThread(() -> {
           busy = false;
-          if (!isDestroyed()) status.setText("Couldn’t confirm the family connection. Check the network and pairing code, then try again.");
+          if (isDestroyed() || isFinishing()) return;
+          if (e instanceof Backend.ResponseError error && error.status == 409 && method.equals("POST")) {
+            request("GET", "/device", null, this::remember);
+          } else if (e instanceof Backend.ResponseError error && error.status == 404 && path.equals("/invitation")) {
+            status.setText("This invite is invalid or already used. Ask your family for a new code.");
+          } else status.setText("Couldn’t reach the family dashboard. Check your connection and try again.");
         });
       }
     });

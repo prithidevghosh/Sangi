@@ -1,4 +1,5 @@
 """Exercise Android Telecom and call-safety UI on a disposable emulator with the QA package."""
+from linked_device_fixture import seed_linked_qa
 import argparse
 import re
 import subprocess
@@ -53,6 +54,7 @@ def run(serial):
 
     sdk = int(shell("getprop", "ro.build.version.sdk"))
     shell("pm", "clear", pkg)
+    seed_linked_qa(serial)
     shell("input", "keyevent", "KEYCODE_WAKEUP")
     shell("wm", "dismiss-keyguard")
     if sdk >= 33:

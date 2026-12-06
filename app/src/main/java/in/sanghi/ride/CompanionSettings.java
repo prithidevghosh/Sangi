@@ -44,6 +44,8 @@ final class CompanionSettings {
     pad(body, 20, 20, 20, 24);
     body.setBackground(home.sheet(32));
     page.addView(body, new LinearLayout.LayoutParams(-1, -2, 1));
+    section(body, "Family sharing", "Connect this phone to your family’s activity journal.");
+    link(body, "Manage family sharing", Home.INK, v -> home.startActivity(new Intent(home, FamilySharing.class)));
     LinearLayout card = home.column();
     card.setBackground(home.box(0xff243d60, 22, 0));
     pad(card, 19, 17, 19, 12);
@@ -73,8 +75,6 @@ final class CompanionSettings {
     link(body, "Manage microphone in Android", Home.INK, v -> openPermissions());
     section(body, "Previous booking", "Check an earlier request if you’re unsure whether it went through.");
     review = link(body, "Check saved attempt", Home.INK, v -> home.reviewCheckpoint());
-    section(body, "Family sharing", "Choose who can see your Sangi activity.");
-    link(body, "Manage family sharing", Home.INK, v -> home.startActivity(new Intent(home, FamilySharing.class)));
     refresh();
     return scroll;
   }

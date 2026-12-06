@@ -25,6 +25,7 @@ public final class SangiCallScreeningService extends CallScreeningService {
     if (details.getCallDirection() != Call.Details.DIRECTION_INCOMING) return;
     // Release Telecom immediately, including when notifications are disabled or the phone is offline.
     respondToCall(details, new CallResponse.Builder().build());
+    if (!FamilySharing.linked(this)) return;
     int verification = Build.VERSION.SDK_INT >= 30 ? details.getCallerNumberVerificationStatus()
         : Connection.VERIFICATION_STATUS_NOT_VERIFIED;
     String carrier = verification == Connection.VERIFICATION_STATUS_FAILED ? "failed"

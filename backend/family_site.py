@@ -1,8 +1,7 @@
 """Standalone family website using the same database as the Android pilot."""
-import hashlib
 import os
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 from google.cloud import firestore
 
@@ -13,17 +12,9 @@ db = firestore.Client(project=project)
 app = FastAPI(title="Sangi family journal")
 
 
-def installation(credentials=Depends(family.bearer)):
-    if credentials:
-        device = hashlib.sha256(credentials.credentials.encode()).hexdigest()
-        if db.collection("sangi_testers").document(device).get().exists:
-            return device
-    raise HTTPException(401, "An activated Sangi installation is required.")
-
-
 @app.get("/")
 def home():
     return RedirectResponse("/family/")
 
 
-family.install(app, db, installation, project)
+family.install(app, db, family.installation_id, project)

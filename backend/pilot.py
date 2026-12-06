@@ -42,8 +42,13 @@ def owner(credentials=Depends(auth)):
     raise HTTPException(401, "Invalid tester credential")
 
 
-register_message_safety(app, owner)
-family.install(app, db, owner, PROJECT)
+def linked_owner(device=Depends(owner)):
+    family.require_link(db, device)
+    return device
+
+
+register_message_safety(app, linked_owner)
+family.install(app, db, family.installation_id, PROJECT)
 
 
 class Activation(BaseModel):
@@ -134,12 +139,12 @@ def health():
 
 
 @app.get("/v1/ride")
-def ride(device=Depends(owner)):
+def ride(device=Depends(linked_owner)):
     return {"pending_operation": bookings.operation(device)}
 
 
 @app.post("/v1/ride/reconcile")
-def reconcile(body: Reconciliation, device=Depends(owner)):
+def reconcile(body: Reconciliation, device=Depends(linked_owner)):
     @firestore.transactional
     def clear(tx):
         lease = db.collection("sangi_leases").document(device).get(transaction=tx)
@@ -165,6 +170,7 @@ def start(device=Depends(owner)):
 
     @firestore.transactional
     def acquire(tx):
+        family.require_link(db, device, tx)
         current = lease.get(transaction=tx)
         if current.exists and current.get("expires") > time.time():
             raise HTTPException(409, "Session already open")

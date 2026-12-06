@@ -1,6 +1,7 @@
 """Phone-verified family accounts and explicitly paired Sangi installations."""
 import hashlib
 import os
+import re
 import secrets
 import time
 from pathlib import Path
@@ -45,6 +46,17 @@ def account_id(claims, project):
             or not claims.get("phone_number") or not claims.get("sub")):
         raise HTTPException(401, "Sign in with your phone number.")
     return hashlib.sha256(claims["sub"].encode()).hexdigest()
+
+
+def installation_id(credentials=Depends(bearer)):
+    if not credentials or not re.fullmatch(r"[A-Za-z0-9_-]{43}", credentials.credentials):
+        raise HTTPException(401, "A Sangi installation credential is required.")
+    return hashlib.sha256(credentials.credentials.encode()).hexdigest()
+
+
+def require_link(db, device, transaction=None):
+    if not db.collection("sangi_family_devices").document(device).get(transaction=transaction).exists:
+        raise HTTPException(403, "Join a family in Sangi Settings first.")
 
 
 def install(app, db, device_owner, project, verify=verify_firebase_token):
@@ -139,6 +151,10 @@ def install(app, db, device_owner, project, verify=verify_firebase_token):
                 raise HTTPException(409, "This phone is already connected.")
             ref, family, member = resolve(tx, body)
             name = family.get(transaction=tx).get("name")
+            # The single-use dashboard invitation also activates this installation.
+            tester = db.collection("sangi_testers").document(device)
+            if not tester.get(transaction=tx).exists:
+                tx.create(tester, {"activated": firestore.SERVER_TIMESTAMP})
             tx.create(link, {"family": family.id, "member": member.id, "name": name})
             tx.update(member, {"status": "connected", "code": firestore.DELETE_FIELD})
             tx.delete(ref)
@@ -156,6 +172,7 @@ def install(app, db, device_owner, project, verify=verify_firebase_token):
                 member = families.document(data["family"]).collection("members").document(data["member"])
                 tx.update(member, {"status": "disconnected"})
                 tx.delete(link)
+                tx.delete(db.collection("sangi_leases").document(device))
         remove(db.transaction())
         return {"disconnected": True}
 

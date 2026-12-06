@@ -75,6 +75,11 @@ final class LiveSession extends WebSocketListener {
                 ws = Backend.http.newWebSocket(request.build(), this);
                 if (closed.get()) ws.cancel();
               } catch (Exception ex) {
+                if (ex instanceof Backend.ResponseError response && response.status == 403) {
+                  owner.getSharedPreferences("family", 0).edit().clear().apply();
+                  fail("Join a family in Settings before starting Sangi.");
+                  return;
+                }
                 String reason = ex.getMessage();
                 fail(
                     reason != null

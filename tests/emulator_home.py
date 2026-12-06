@@ -1,4 +1,5 @@
 """Check the installed native home and Settings screens on a disposable emulator."""
+from linked_device_fixture import seed_linked_qa
 import argparse
 import re
 import struct
@@ -25,6 +26,7 @@ def exercise(serial):
 
     adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
     adb("shell", "wm", "dismiss-keyguard")
+    seed_linked_qa(serial)
     adb("shell", "am", "start", "-W", "-n", pkg + "/in.sanghi.ride.Home")
     current = nodes()
     texts = {n.get("text"): n for n in current}

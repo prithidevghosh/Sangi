@@ -46,6 +46,7 @@ public final class CheckMessage extends Activity {
 
   @Override protected void onCreate(Bundle saved) {
     super.onCreate(saved);
+    if (!FamilySharing.require(this)) { finish(); return; }
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     getWindow().setStatusBarColor(PAPER);
     getWindow().setNavigationBarColor(PAPER);
@@ -87,7 +88,7 @@ public final class CheckMessage extends Activity {
       state.putString("channel", sharedChannel);
       return;
     }
-    state.putStringArrayList("signals", new java.util.ArrayList<>(detected));
+    if (detected != null) state.putStringArrayList("signals", new java.util.ArrayList<>(detected));
     state.putBoolean("reported", manuallyReported);
   }
 

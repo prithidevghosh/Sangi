@@ -22,6 +22,7 @@ public final class Voice extends Service {
       stopSelf();
       return START_NOT_STICKY;
     }
+    if (!FamilySharing.linked(this)) { stopSelf(); return START_NOT_STICKY; }
     if (live != null) return START_NOT_STICKY;
     var nm = getSystemService(NotificationManager.class);
     nm.createNotificationChannel(

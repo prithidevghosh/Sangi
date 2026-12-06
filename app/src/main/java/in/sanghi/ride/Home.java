@@ -114,12 +114,13 @@ public final class Home extends Activity {
     boolean talking = Voice.active != null;
     var prefs = getSharedPreferences("ride", 0);
     String hint = prefs.getString(prefs.getBoolean("pending", false) ? "message" : "voiceNotice", "");
-    if (talking) {
+    if (!FamilySharing.linked(this)) hint = "Connect using the QR or invite code from your family’s dashboard.";
+    else if (talking) {
       hint = Voice.active.caption;
       if (hint.startsWith("Listening")) hint = "Listening. Go ahead.";
     } else if (hint.isEmpty()) hint = "Tap the mic and speak in your language.";
     if (!hint.contentEquals(status.getText())) status.setText(hint);
-    String action = talking ? "End conversation" : needsInvite() ? "Activate this phone" : "Talk to Sangi";
+    String action = talking ? "End conversation" : FamilySharing.linked(this) ? "Talk to Sangi" : "Join a family";
     if (!action.contentEquals(button.getText())) button.setText(action);
     wave.setVisibility(talking && android.animation.ValueAnimator.areAnimatorsEnabled() ? View.VISIBLE : View.INVISIBLE);
     if (dialActive != talking) {
@@ -128,60 +129,8 @@ public final class Home extends Activity {
     }
   }
 
-  boolean needsInvite() {
-    return BuildConfig.DEVICE_CREDENTIAL.isEmpty()
-        && !getSharedPreferences("pilot", MODE_PRIVATE).getBoolean(BuildConfig.API_ORIGIN, false);
-  }
-
-  void activatePhone() {
-    var input = new EditText(this);
-    input.setSingleLine();
-    input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
-        | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-    input.setHint("Invite code");
-    var dialog = new AlertDialog.Builder(this)
-        .setTitle("Activate this phone")
-        .setView(input)
-        .setNegativeButton("Cancel", null)
-        .setPositiveButton("Activate", null)
-        .create();
-    dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-    dialog.show();
-    var submit = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-    submit.setOnClickListener(v -> {
-      String code = input.getText().toString().trim();
-      if (code.length() < 16 || code.length() > 100) {
-        input.setError("Enter the invite code you received.");
-        return;
-      }
-      submit.setEnabled(false);
-      Backend.http.dispatcher().executorService().execute(() -> {
-        try {
-          var result = Backend.request("POST", "/v1/activate", new org.json.JSONObject().put("code", code));
-          if (!result.optBoolean("activated")) throw new java.io.IOException("Activation was not confirmed.");
-          getSharedPreferences("pilot", MODE_PRIVATE).edit().putBoolean(BuildConfig.API_ORIGIN, true).apply();
-          runOnUiThread(() -> {
-            if (isFinishing() || isDestroyed()) return;
-            dialog.dismiss();
-            refresh();
-          });
-        } catch (Exception e) {
-          runOnUiThread(() -> {
-            if (isFinishing() || isDestroyed() || !dialog.isShowing()) return;
-            input.setError(e instanceof java.io.IOException && e.getMessage() != null
-                && e.getMessage().startsWith("This invitation") ? e.getMessage() : "Couldn’t activate. Check the code and your connection.");
-            submit.setEnabled(true);
-          });
-        }
-      });
-    });
-  }
-
   void begin() {
-    if (needsInvite()) {
-      activatePhone();
-      return;
-    }
+    if (!FamilySharing.require(this)) return;
     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
         != PackageManager.PERMISSION_GRANTED) {
       requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 12);
@@ -227,6 +176,7 @@ public final class Home extends Activity {
   }
 
   void reviewCheckpoint() {
+    if (!FamilySharing.require(this)) return;
     if (Voice.active != null) {
       Toast.makeText(this, "End the voice session and check Uber first.", Toast.LENGTH_LONG).show();
       return;

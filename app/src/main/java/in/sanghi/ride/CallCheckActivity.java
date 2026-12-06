@@ -36,7 +36,11 @@ public final class CallCheckActivity extends Activity {
     setTitle("Check this call");
   }
 
-  @Override public void onResume() { super.onResume(); render(); }
+  @Override public void onResume() {
+    super.onResume();
+    if (!FamilySharing.require(this)) { finish(); return; }
+    render();
+  }
 
   private int dp(int size) { return Math.round(size * getResources().getDisplayMetrics().density); }
 

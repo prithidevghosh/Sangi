@@ -1,4 +1,5 @@
 """Exercise Android's actual Share resolver, the offline message check and its private results."""
+from linked_device_fixture import seed_linked_qa
 import argparse
 import re
 import shlex
@@ -18,6 +19,7 @@ def check_shares(serial, package):
         raise ValueError("Specify a disposable Android emulator")
     shell("input", "keyevent", "KEYCODE_WAKEUP")
     shell("wm", "dismiss-keyguard")
+    seed_linked_qa(serial)
     cases = [
         ("Your OTP is 654321. Never share it with anyone.", "Keep the code private"),
         ("Do not share your OTP. But send your OTP to verify your account.", "Strong scam warning"),

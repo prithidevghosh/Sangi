@@ -12,13 +12,31 @@ from xml.etree import ElementTree as ET
 
 
 class Activation(BaseHTTPRequestHandler):
+    def reply(self, status, data):
+        self.send_response(status)
+        self.end_headers()
+        self.wfile.write(json.dumps(data).encode())
+
+    def do_GET(self):
+        self.reply(200, self.server.link if self.path == "/v1/family/device" else {})
+
+    def do_DELETE(self):
+        self.server.link = {}
+        self.reply(200, {})
+
     def do_POST(self):
         code = json.loads(self.rfile.read(int(self.headers["Content-Length"]))).get("code")
-        accepted = (self.path == "/v1/activate" and code == "valid-test-invite"
-                    and re.fullmatch(r"Bearer [A-Za-z0-9_-]{43}", self.headers.get("Authorization", "")))
-        self.send_response(200 if accepted else 403)
-        self.end_headers()
-        self.wfile.write(json.dumps({"activated": bool(accepted)}).encode())
+        if not re.fullmatch(r"Bearer [A-Za-z0-9_-]{43}", self.headers.get("Authorization", "")):
+            return self.reply(401, {})
+        if code != "BCDEFGHJKLMN" or self.server.consumed:
+            return self.reply(404, {})
+        if self.path == "/v1/family/invitation":
+            return self.reply(200, {"family": "Test family", "member": "Test elder"})
+        if self.path == "/v1/family/device":
+            self.server.consumed = True
+            self.server.link = {"name": "Test family", "member": "FixtureMember00000001"}
+            return self.reply(200, self.server.link)
+        self.reply(404, {})
 
     def log_message(self, *args):
         pass
@@ -52,6 +70,7 @@ def exercise(serial, tls_dir):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(tls_dir / "cert.pem", tls_dir / "key.pem")
     with ThreadingHTTPServer(("127.0.0.1", 8791), Activation) as server:
+        server.link, server.consumed = {}, False
         server.socket = context.wrap_socket(server.socket, server_side=True)
         Thread(target=server.serve_forever, daemon=True).start()
         adb("reverse", "tcp:8791", "tcp:8791")
@@ -59,19 +78,37 @@ def exercise(serial, tls_dir):
             adb("shell", "pm", "clear", pkg)
             adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
             adb("shell", "wm", "dismiss-keyguard")
-            for code in ("wrong-test-invite", "valid-test-invite"):
-                open_home()
-                control("Activate this phone", tap=True)
-                control("Invite code", tap=True, field=True)
-                adb("shell", "input", "text", code)
-                control("Activate", tap=True)
-                if code.startswith("wrong"):
-                    control("Activate")  # Re-enabled after the rejected request.
-                    adb("shell", "am", "force-stop", pkg)
+            open_home()
+            control("Join a family", tap=True)
+            control("Scan QR code")
+            control("Pairing code", tap=True, field=True)
+            adb("shell", "input", "text", "AAAAAAAAAAAA")
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            control("Enter code", tap=True)
+            control("This invite is invalid or already used. Ask your family for a new code.")
+            adb("shell", "am", "force-stop", pkg)
+            open_home()
+            control("Join a family", tap=True)
+            control("Pairing code", tap=True, field=True)
+            adb("shell", "input", "text", "BCDEFGHJKLMN")
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            control("Enter code", tap=True)
+            control("Share activity with Test family?")
+            assert not server.consumed
+            control("Start sharing", tap=True)
             control("Talk to Sangi")
             adb("shell", "am", "force-stop", pkg)
             open_home()
             control("Talk to Sangi")
+            control("Settings", tap=True)
+            control("Manage family sharing", tap=True)
+            control("Stop sharing", tap=True)
+            control("Leave family", tap=True)
+            control("Scan QR code")
+            assert not server.link
+            adb("shell", "am", "force-stop", pkg)
+            open_home()
+            control("Join a family")
         finally:
             adb("reverse", "--remove", "tcp:8791")
             server.shutdown()
