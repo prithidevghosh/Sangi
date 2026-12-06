@@ -26,7 +26,7 @@ FARE_TOOLS = {"confirm_pickup_spot", "book_ride", "ride_status", "set_ride_desti
 
 TRACE_FIELDS = {
     "address", "pickup", "destination", "number", "options", "vehicle", "fare",
-    "pin", "spoken_options", "destination_clarification", "pickup_options", "saved_destination", "destination_search", "question_to_ask",
+    "riderReportsNoRide", "previous_ride_inactive", "pin", "spoken_options", "destination_clarification", "pickup_options", "saved_destination", "destination_search", "question_to_ask",
     "editDestination", "alreadyDisplayed", "waitingFor", "pickupKept", "canListFares", "fare_only", "fares", "products", "pickupRequired", "state", "message", "ok", "noTap", "changedFare",
     "forcePickup", "use_current_pickup", "available", "instruction", "city", "timezone", "country_code", "region",
 }
@@ -78,6 +78,9 @@ class VoiceSession:
             await self.trace("device_result", command=name, commandId=ident,
                              durationMs=round((time.monotonic() - started) * 1000),
                              result=trace_fields(observed))
+            if name == "prepare_new_ride" and observed.get("state") == "new_ride_ready" and self.trip_watch:
+                self.trip_watch.cancel()
+                self.trip_watch = None
             return observed
         except TimeoutError:
             await self.trace("device_timeout", command=name, commandId=ident)

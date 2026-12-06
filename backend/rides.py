@@ -210,10 +210,12 @@ class Ride:
             return self.need_pickup("Uber did not show a clear pickup match. Ask for a nearby landmark.")
         return self.choices(result, "pickup")
 
-    async def search_drop(self, command, current=False, edit=False):
+    async def search_drop(self, command, current=False, edit=False, rider_reports_no_ride=False):
         if command == "resume_destination":
             self.state = "resume_destination"
         args = {"address": self.destination_query}
+        if rider_reports_no_ride:
+            args["riderReportsNoRide"] = True
         if edit:
             args["editDestination"] = True
         if current:
@@ -311,6 +313,12 @@ class Ride:
         return self.final_pickup_prompt()
 
     async def handle(self, name, args):
+        starting = name in {"start_current_pickup", "set_ride_destination", "search_destination"}
+        reports_no_ride = args.get("previous_ride_inactive") is True and bool(self.reply.strip())
+        if self.state == "final_pickup" and starting and reports_no_ride:
+            self.ticket = self.challenge = ""
+            self.state = "idle"
+            self.armed = self.prompt_audio = False
         if self.state == "final_pickup" and name != "stop_task":
             if (name not in {"confirm_pickup_spot", "book_ride", "confirm_pickup"}
                     or args.get("ticket") != self.ticket or time.monotonic() >= self.expires):
@@ -334,17 +342,21 @@ class Ride:
         if name == "stop_task":
             self.reset()
             return await self.execute("stop", {})
-        if name in {"start_current_pickup", "set_ride_destination", "search_destination"}:
-            if self.store.pending(self.device):
-                return error(
-                    "A prior booking is unresolved. Check Uber before starting another."
-                )
+        if starting:
             if not self.reply.strip():
                 if self.state == "choose_pickup":
                     return self.pending_pickup()
                 return error("Wait for the rider to speak.")
+            previous = self.store.operation(self.device)
+            recovery_args = {"riderReportsNoRide": True} if reports_no_ride else {}
+            if previous:
+                observed = await self.execute("prepare_new_ride", recovery_args)
+                if not observed.get("ok") or observed.get("state") != "new_ride_ready":
+                    return observed if not observed.get("ok") else error("I couldn’t read Uber’s trip screen.")
+                if not self.store.release(self.device, previous):
+                    return error("The trip changed while Uber was opening. Please try again.")
             if name == "start_current_pickup":
-                opened = await self.execute("open_ride_app", {})
+                opened = await self.execute("open_ride_app", recovery_args)
                 if not opened.get("ok"):
                     return opened
                 return {**self.ask("need_destination_from_here"),
@@ -392,7 +404,7 @@ class Ride:
             self.vehicle = str(args.get("vehicle", "")).strip()
             self.destination_query = address.strip()
             self.confirmed_pickup = ""
-            return await self.search_drop("search", current=current)
+            return await self.search_drop("search", current=current, rider_reports_no_ride=reports_no_ride)
         if name == "book_ride" and self.state == "choose_vehicle":
             # "Book Uber Go" after a fare list selects a vehicle. Only a separate
             # answer after the verified review can submit a ride.

@@ -100,6 +100,35 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.actions, ["submit", "confirm_pickup_spot", "confirm_pickup_spot"])
         self.assertTrue(self.store.pending("alice"))
 
+    async def test_old_checkpoint_allows_new_search_after_uber_is_ready(self):
+        self.store.reserve("alice", "earlier-tap")
+        async def device(action, args):
+            self.actions.append(action)
+            if action == "prepare_new_ride":
+                self.assertTrue(args["riderReportsNoRide"])
+                return {"ok": True, "state": "new_ride_ready"}
+            self.assertEqual((action, args["address"]), ("search", "Sarjapur"))
+            return {"ok": True, "options": ["Sarjapur · Main Gate"]}
+        self.ride.reset()
+        self.ride.execute = device
+        self.ride.reply = "There is no unfinished ride. Start the new one."
+        result = await self.ride.handle("set_ride_destination", {"address":"Sarjapur", "previous_ride_inactive": True})
+        self.assertEqual(result["state"], "choose_destination")
+        self.assertEqual(self.actions, ["prepare_new_ride", "search"])
+        self.assertFalse(self.store.pending("alice"))
+
+    async def test_active_or_unreadable_uber_screen_does_not_erase_the_checkpoint(self):
+        self.store.reserve("alice", "earlier-tap")
+        for state in ("driver_assigned", "searching_driver", "unknown_ride_status"):
+            async def device(action, args):
+                self.assertEqual(action, "prepare_new_ride")
+                return {"ok": False, "state": state}
+            self.ride.execute = device
+            self.ride.reply = "start a ride from here"
+            result = await self.ride.handle("start_current_pickup", {})
+            self.assertEqual(result["state"], state)
+            self.assertEqual(self.store.operation("alice"), "earlier-tap")
+
     async def test_expired_approval(self):
         self.ride.expires = 0
         self.ride.armed = True

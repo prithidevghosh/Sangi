@@ -34,9 +34,9 @@ class BookingStore:
     def release(self, device, operation=None):
         with closing(sqlite3.connect(self.path)) as db, db:
             if operation is None:
-                db.execute("DELETE FROM bookings WHERE device=?", (device,))
+                return db.execute("DELETE FROM bookings WHERE device=?", (device,)).rowcount == 1
             else:
-                db.execute(
+                return db.execute(
                     "DELETE FROM bookings WHERE device=? AND operation=?",
                     (device, operation),
-                )
+                ).rowcount == 1
