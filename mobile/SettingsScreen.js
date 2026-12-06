@@ -74,12 +74,17 @@ export default function SettingsScreen({onBack, ride, api}) {
       <SafeAreaView edges={['bottom']} style={styles.body}>
         <View style={styles.rideCard}>
           <View style={styles.cardHead}>
-            <Text accessibilityRole="header" style={styles.cardTitle}>Ride assistance</Text>
+            <Text accessibilityRole="header" style={styles.cardTitle}>Uber and YouTube</Text>
             <Text style={styles.status}>{ride?.accessEnabled ? 'On' : 'Off'}</Text>
           </View>
-          <Text style={styles.cardCopy}>During a ride, Sangi reads Uber’s addresses and fare and taps the controls you approve. Selected ride details go to Gemini for voice replies.</Text>
-          <LinkButton dark label="Manage ride access in Android"
+          <Text style={styles.cardCopy}>Sangi reads the Uber quote or visible YouTube titles and controls when you ask. It sends the selected details to Gemini for your voice reply.</Text>
+          <LinkButton dark label="Manage app access in Android"
             onPress={() => systemSettings(() => Linking.sendIntent('android.settings.ACCESSIBILITY_SETTINGS'))} />
+        </View>
+        <View style={styles.section}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>Scam protection</Text>
+          <Text style={styles.copy}>While a call is ringing, open the call check for a warning or tell Sangi what the caller asked for by touch. To check a message, select its text in the messaging app and share it with Sangi.</Text>
+          {api.openCallCheck && <LinkButton label="Call protection settings" onPress={() => systemSettings(() => api.openCallCheck())}/>}
         </View>
         <View style={styles.section}>
           <Text accessibilityRole="header" style={styles.sectionTitle}>Pickup location</Text>

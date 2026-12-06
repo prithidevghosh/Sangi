@@ -23,6 +23,8 @@ FIX = "in.sanghi.fixture"
 SERIAL = ""
 TALK_BUTTON = "Talk to Sangi"
 SCENARIOS = (
+    "youtube_playback",
+    "youtube_stalled",
     "success",
     "ac_booking",
     "fare_change",
@@ -44,6 +46,7 @@ SCENARIOS = (
     "pickup_pin_decline",
     "unsupported_ui",
     "numeric_reply",
+    "call_hold_before_booking",
 )
 QUIET_AUDIO = base64.b64encode(b"\0" * 1920).decode()
 
@@ -165,7 +168,13 @@ def prepare(case, first):
     if first:
         shell("pm", "clear", QA)
     else:
-        shell("run-as", QA, "rm", "-f", "shared_prefs/ride.xml")
+        shell("run-as", QA, "rm", "-f", "shared_prefs/ride.xml", "shared_prefs/sangi_call_check.xml")
+    if case == "call_hold_before_booking":
+        # Match the persistent paid-action hold written by Android's call checklist.
+        shell("run-as", QA, "mkdir", "-p", "shared_prefs")
+        subprocess.run(["adb", "-s", SERIAL, "shell", "-T",
+                        f"run-as {QA} sh -c 'cat > shared_prefs/sangi_call_check.xml'"],
+                       input=b'<map><boolean name="hold" value="true"/></map>', check=True)
     if case == "stale_checkpoint":
         shell("run-as", QA, "mkdir", "-p", "shared_prefs")
         subprocess.run(["adb", "-s", SERIAL, "shell", "-T",
@@ -266,6 +275,40 @@ async def exercise(ws, case):
             {"toolCall": {"functionCalls": [{"id": ident, "name": name, "args": args}]}}
         )
         return await response()
+
+    if case in {"youtube_playback", "youtube_stalled"}:
+        query = "শান্ত ভজন" if case == "youtube_playback" else "quiet fixture"
+        expected = query + " – first performance"
+        await user("Search YouTube for " + query)
+        rows = await tool("youtube", {"action": "search", "query": query}, "video-search")
+        assert rows.get("titles") == [expected, query + " – second performance"], rows
+        if case == "youtube_playback":
+            await user("Play the second one")
+            second = await tool("youtube", {"action": "choose", "number": 2}, "video-choose")
+            assert (second["state"], second["title"]) == ("playing", query + " – second performance"), second
+        await user("Play " + query)
+        result = await tool("youtube", {"action": "play", "query": query}, "video-play")
+        assert result.get("title") == expected, result
+        if case == "youtube_stalled":
+            assert result["state"] == "video_opened", result
+        else:
+            assert result["state"] == "playing", result
+            for action, state, title in (("pause", "paused", expected), ("status", "paused", expected),
+                                         ("resume", "playing", expected),
+                                         ("next", "playing", query + " – second performance"),
+                                         ("previous", "playing", expected)):
+                await user(action)
+                observed = await tool("youtube", {"action": action}, "video-" + action)
+                assert (observed.get("state"), observed.get("title")) == (state, title), observed
+            await user("Find bhajans")
+            await tool("youtube", {"action": "search", "query": "bhajans"}, "video-stale-search")
+            shell("am", "start", "-W", "-n", FIX + "/.VideoFixture", "--es", "query", "bhajans",
+                  "--ez", "reverseResults", "true")
+            await user("Play number two")
+            stale = await tool("youtube", {"action": "choose", "number": 2}, "video-stale-choice")
+            assert stale.get("ok") is False and stale.get("state") == "youtube_unverified", stale
+        assert counts() == 0
+        return received
 
     if case == "restart_after_uncertain":
         await user("Please book it again")
@@ -484,6 +527,10 @@ async def exercise(ws, case):
     else:
         await user("हाँ")
     result = await tool("book_ride", {"ticket": quote["ticket"]}, "booking")
+    if case == "call_hold_before_booking":
+        assert result.get("noTap") is True and counts() == 0, result
+        assert "call protection" in result["message"].lower(), result
+        return received
     if case in {"multi_step", "pickup_pin_change", "pickup_pin_decline"}:
         assert result["state"] == "final_pickup" and "Lake Road Gate 2" in result["question_to_ask"], result
         ticket = result["ticket"]

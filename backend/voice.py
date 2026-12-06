@@ -14,9 +14,26 @@ from websockets.exceptions import ConnectionClosed
 from .information import current_date, current_weather
 from .rides import Ride, error
 from .speech_guard import Evidence, inspect_speech
+from .youtube import YOUTUBE_DECLARATION, youtube
+from .message_safety import MESSAGE_TOOL, assess_spoken_message
 
 SETUP = json.loads(Path(__file__).with_name("gemini_setup.json").read_text())
 
+
+CALL_INDICATORS = ("share_code", "remote_access", "threatened_payment", "money_lost", "payment", "otp_notice")
+SAFETY_TOOLS = {"assess_message", "check_recent_call"}
+SETUP["setup"]["tools"][0]["functionDeclarations"].extend([
+    YOUTUBE_DECLARATION, MESSAGE_TOOL, {
+        "name": "check_recent_call",
+        "description": "Read the most recent on-device call-screening or touch checklist observation. "
+                       "No call audio or caller identity is provided. Use when asked about a suspicious call. "
+                       "If the caller asked for something dangerous, explain why and offer the touch checklist.",
+        "parameters": {"type": "OBJECT", "properties": {"reported_request": {"type": "STRING",
+            "enum": list(CALL_INDICATORS),
+            "description": "Optional. Use only what the user said the caller requested. An OTP arriving by itself is otp_notice. Omit to check the saved observation."}}},
+
+    },
+])
 
 step_log = logging.getLogger(__name__ + ".steps")
 step_log.setLevel(logging.INFO)
@@ -49,6 +66,9 @@ class VoiceSession:
         self.delivery = self.repair_timer = None
         self.repairing = False
         self.last_rider_words = ""
+        self.rider_trace = ""
+        self.safety_turn = False
+        self.media_may_be_playing = False
         self.pending = {}
         self.completed = {}
         self.worker = None
@@ -75,6 +95,9 @@ class VoiceSession:
 
     async def command(self, name, args):
         self.evidence.dispatch(name)
+        previous_media_state = self.media_may_be_playing
+        if name == "youtube" and args.get("action") in {"play", "choose", "resume", "next", "previous"}:
+            self.media_may_be_playing = True
         ident = str(uuid.uuid4())
         result = asyncio.get_running_loop().create_future()
         self.pending[ident] = result
@@ -85,6 +108,11 @@ class VoiceSession:
                 {"type": "command", "id": ident, "action": name, "args": args}
             )
             observed = await asyncio.wait_for(result, 65 if name == "locate_pickup" else 24)
+            if name == "youtube":
+                if observed.get("ok") is True and observed.get("state") == "paused":
+                    self.media_may_be_playing = False
+                elif observed.get("ok") is False and observed.get("reason") in {"accessibility", "unavailable"}:
+                    self.media_may_be_playing = previous_media_state
             self.evidence.observe(name, observed)
             await self.trace("device_result", command=name, commandId=ident,
                              durationMs=round((time.monotonic() - started) * 1000),
@@ -104,8 +132,27 @@ class VoiceSession:
         try:
             args = fc.get("args", {})
             await self.trace("tool_call", tool=name, callId=ident, state=self.ride.state,
-                             armed=self.ride.armed, heardReply=bool(self.ride.reply.strip()), args=trace_fields(args))
-            if name in ("get_current_date", "get_current_weather"):
+                             armed=self.ride.armed, heardReply=bool(self.ride.reply.strip()), args={} if self.safety_turn or name in SAFETY_TOOLS else trace_fields(args))
+            if self.safety_turn and name not in SAFETY_TOOLS and name != "stop_task":
+                reply = error("This is a safety check. Wait for the person to ask for a separate task.")
+            elif self.media_may_be_playing and name in FARE_TOOLS and name != "ride_status":
+                reply = error("Pause YouTube before starting a ride. Ask me to pause the video, then ask for your ride again.")
+            elif name in SAFETY_TOOLS:
+                self.ride.reset()
+                self.safety_turn = True
+                if name == "assess_message":
+                    reply = assess_spoken_message(args)
+                elif args and (set(args) != {"reported_request"} or args["reported_request"] not in CALL_INDICATORS):
+                    reply = error("Describe what the caller asked for without saying any private details.")
+                else:
+                    reply = await self.command("check_recent_call", args)
+            elif name == "youtube":
+                if not self.ride.reply.strip():
+                    reply = error("Wait for the person to request a video or playback control.")
+                else:
+                    self.ride.reset()
+                    reply = await youtube(args, self.command)
+            elif name in ("get_current_date", "get_current_weather"):
                 self.ride.reset()
                 if name == "get_current_date":
                     reply = current_date(args.get("timezone", "Asia/Kolkata"))
@@ -114,7 +161,9 @@ class VoiceSession:
             else:
                 reply = await self.ride.handle(name, args)
         except (TimeoutError, KeyError, TypeError, ValueError):
-            if self.ride.interrupt():
+            if name == "youtube" or name in SAFETY_TOOLS:
+                reply = error("I couldn’t verify that on this phone.")
+            elif self.ride.interrupt():
                 reply = error("I couldn’t read Uber’s fares in time. Ask me to check this trip again.")
             else:
                 reply = error("The phone could not verify the action. Check Uber before trying again.")
@@ -289,7 +338,8 @@ class VoiceSession:
             await self.trace("speech_superseded")
             return
         if not allowed:
-            await self.trace("speech_blocked", state=self.evidence.status, withheldTranscript=words)
+            detail = {} if self.safety_turn else {"withheldTranscript": words}
+            await self.trace("speech_blocked", state=self.evidence.status, **detail)
             self.ride.prompt_audio = self.ride.armed = False
             if not self.repairing:
                 self.repairing = True
@@ -313,6 +363,15 @@ class VoiceSession:
         self.ride.reply = ""
         self.speech_complete.set()
         await self.trace("turn_complete", state=self.ride.state)
+
+    async def trace_rider_turn(self, safety):
+        words, self.rider_trace = self.rider_trace, ""
+        if not words or not self.diagnostic_id:
+            return
+        if safety or re.search(r"otp|one.time|पासवर्ड|ओटीपी|password|upi.?pin|verification.?code|https?://|(?:\d[ -]?){5}", words, re.I):
+            await self.trace("safety_transcript_omitted")
+        else:
+            await self.trace("transcript", speaker="rider", text=words)
 
     async def from_google(self):
         async for raw in self.google:
@@ -341,7 +400,9 @@ class VoiceSession:
             self.ride.listen({k: content[k] for k in ("inputTranscription", "interrupted") if k in content})
             if rider:
                 self.last_rider_words = (self.last_rider_words + rider)[-180:]
-                await self.trace("transcript", speaker="rider", text=rider)
+                self.safety_turn = False
+                if self.diagnostic_id:
+                    self.rider_trace = (self.rider_trace + rider)[-2048:]
                 await self.phone.send_json({"type": "activity"})
             if content.get("interrupted"):
                 await self.phone.send_json({"type": "interrupt"})
@@ -353,6 +414,9 @@ class VoiceSession:
                 if blob.get("mimeType", "").startswith("audio/"):
                     self.audio_buffer.extend(base64.b64decode(blob["data"], validate=True))
                     self.clear_fare_speech()
+            calls = msg.get("toolCall", {}).get("functionCalls", [])
+            if calls or (content.get("turnComplete") and self.audio_buffer):
+                await self.trace_rider_turn(self.safety_turn or any(fc.get("name") in SAFETY_TOOLS for fc in calls))
             if content.get("turnComplete") and self.audio_buffer:
                 self.cancel_repair_timer()
                 pcm, words = bytes(self.audio_buffer), self.output_words
@@ -376,7 +440,10 @@ class VoiceSession:
                     ident, waiting_tool = self.waiting_calls.popitem()
                     await self.respond(ident, waiting_tool, error(
                         "The lookup was interrupted. Explain this aloud and ask whether to retry."))
-            for fc in msg.get("toolCall", {}).get("functionCalls", []):
+            if any(fc.get("name") in SAFETY_TOOLS for fc in calls):
+                self.safety_turn = True
+                self.ride.armed = False
+            for fc in calls:
                 ident, name = fc["id"], fc["name"]
                 if ident in self.completed:
                     await self.respond(ident, name, self.completed[ident])

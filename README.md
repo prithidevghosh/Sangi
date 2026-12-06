@@ -38,6 +38,14 @@ The backend holds the Gemini credential, configures the model and its tools, and
 
 Before playback, the backend sends the proposed assistant audio, its transcript and the latest action evidence to a second Vertex model, Gemini 3.1 Flash-Lite on the global endpoint. This adds a verification step and model usage per spoken reply. The backend compares the classified booking claim with the device receipt and checks the exact price for a booking question. A rejected reply gets one spoken correction attempt. If verification remains unavailable, Sangi plays a recorded uncertainty message. Diagnostics distinguish withheld speech from speech delivered to the phone.
 
+## Music, videos and scam checks
+
+- **YouTube.** Say “Play a morning bhajan on YouTube” or “Show me videos about growing tomatoes.” You can choose a result by number, pause, resume, skip, go back or ask what is playing. Sangi checks the focused YouTube window, video title and advancing playback position. If the player opens without a verified start, Sangi says so. Pause the video before asking for an Uber in the same conversation.
+- **Calls.** Tap **Check this call** on the home screen. For ringing alerts on Android 10 or later, choose Sangi as the caller-ID app and allow notifications. During a call, use the touch checklist to report requests for codes, remote access or money. A failed carrier number check raises a spoofing warning. A user-flagged risk pauses Sangi’s paid actions. After hanging up, you can ask Sangi to explain the warning. [Call protection and sources](docs/call-protection.md)
+- **Messages.** Select text in a messaging app and use **Share → Check message with Sangi**. The phone checks the selected text offline and explains the warning sign. “Never share your OTP” and “Tell me your OTP” get different results. For spoken help, describe what the sender wants and leave out the code itself. [Message protection and sources](docs/message-protection.md)
+
+The call and message cards use English. Gemini handles supported spoken languages. The text matcher covers specific wording and scripts documented in the message guide. An inconclusive result leaves the sender’s identity unknown. On-device screening and shared-text checks make zero model calls. A voice explanation uses the regular Live and speech-verification path.
+
 ## Hosted Android pilot
 
 The signed ARM64 APK in `dist/Sangi-Pilot.apk` uses Sangi's Cloud Run API in project `sangi-516818`. Give each tester the APK and one unused invite. They install the app, enter the invite once, then grant microphone and Android accessibility access for ride assistance. Uber must be installed and signed in for actual rides. Reinstalling or clearing app data requires a new invitation. The same APK runs against Cloud Run on a local phone or emulator with the Mac backend and Metro stopped.
