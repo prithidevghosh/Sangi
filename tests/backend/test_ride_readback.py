@@ -106,3 +106,31 @@ class ReadbackTest(unittest.IsolatedAsyncioTestCase):
         full_ready.set()
         await self.s.delivery
         self.assertEqual(self.played(), self.first + self.rest)
+
+    async def test_repeated_bike_request_finishes_interrupted_question_without_submitting(self):
+        s = self.s
+        quote = {"vehicle": "Bike Saver", "pickup": "Gate", "destination": "Station", "fare": "₹136.73"}
+        s.ride.quote = quote
+        ticket = s.ride.ask("review")["ticket"]
+        s.evidence.observe("quote", {"ok": True, **quote})
+        s.evidence.tool_result("choose_ride_vehicle", {"ok": True, **quote})
+        started, release = asyncio.Event(), asyncio.Event()
+        async def audit(*args):
+            started.set()
+            await release.wait()
+            return True, "review"
+        s.inspect_speech = audit
+        await self.feed("Book Bike Saver for 136 rupees and 73 paise?", self.rest, generationComplete=True)
+        await asyncio.wait_for(started.wait(), 1)
+        await self.feed(interrupted=True)
+        self.assertFalse(self.played())
+        self.assertFalse(s.ride.armed)
+        await self.feed(inputTranscription={"text": "Bike Saver book kar do bas."})
+        release.set()
+        s.ride.execute = AsyncMock()
+        await s.call({"id": "repeat", "name": "book_ride", "args": {"ticket": ticket}})
+        self.assertEqual(self.played(), self.rest)
+        self.assertTrue(s.completed["repeat"]["spoken"])
+        self.assertTrue(s.ride.armed)
+        self.assertFalse(s.ride.reply)
+        s.ride.execute.assert_not_awaited()

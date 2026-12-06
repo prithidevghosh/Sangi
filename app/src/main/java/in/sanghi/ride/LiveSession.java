@@ -97,7 +97,16 @@ final class LiveSession extends WebSocketListener {
     try {
       var packet = new JSONObject(message);
       switch (packet.getString("type")) {
-        case "diagnostic" -> trace.event(packet.getString("event"), packet.getJSONObject("detail"));
+        case "diagnostic" -> {
+          String event = packet.getString("event");
+          trace.event(event, packet.getJSONObject("detail"));
+          if (event.equals("ride_speech_unavailable")) main.post(() -> {
+            if (closed.get()) return;
+            String notice = "Sangi couldn’t verify its spoken reply. Ask again or check Uber.";
+            owner.caption = notice;
+            flow.message(notice);
+          });
+        }
         case "ready" ->
             main.post(
                 () -> {

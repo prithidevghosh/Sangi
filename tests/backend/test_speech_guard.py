@@ -54,16 +54,14 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
             self.session.cancel_repair_timer()
             self.session.repairing = False
 
-    async def test_missing_transcript_and_verifier_outage_use_only_the_safe_recording(self):
+    async def test_missing_transcript_and_verifier_outage_leave_a_visible_retry_and_no_ride_audio(self):
         await self.feed(self.audio(), {"turnComplete": True})
         self.phone.send_json.assert_not_awaited()
         self.assertTrue(self.session.repairing)
         self.session.inspect_speech = AsyncMock(side_effect=TimeoutError)
         await self.feed(self.audio(), {"outputTranscription": {"text": "Booked!"}, "turnComplete": True})
         frames = [c.args[0] for c in self.phone.send_json.await_args_list]
-        self.assertTrue(frames)
-        self.assertTrue(all(f["type"] == "audio" for f in frames))
-        self.assertNotEqual(b"".join(base64.b64decode(f["data"]) for f in frames), self.pcm)
+        self.assertEqual(frames, [{"type": "diagnostic", "event": "ride_speech_unavailable", "detail": {}}])
         self.assertFalse(self.session.ride.armed)
 
     async def test_only_spoken_full_price_question_arms_a_payment(self):

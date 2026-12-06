@@ -91,28 +91,21 @@ class ReplyLatencyTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.session.live_question)
         self.assertEqual(self.session.ride.reply, "Airport")
 
-    async def test_fast_request_receipt_requires_a_successful_correlated_phone_result(self):
-        for action, ok, state in [
-            ("status", False, "searching_driver"), ("submit", True, "final_pickup"),
-            ("quote", True, "searching_driver"), ("status", True, "driver_assigned"),
-        ]:
-            self.session.evidence.observe(action, {"ok": ok, "state": state})
-            self.assertFalse(await self.session.speak_request("en"))
-        self.session.evidence.tool_result("book_ride", {"ok": True, "state": "searching_driver"})
-        self.assertFalse(await self.session.speak_request("en"))
+    async def test_request_requires_live_audio_and_does_not_imply_assignment(self):
+        session = self.session
+        result = {"ok": True, "state": "searching_driver"}
+        session.evidence.observe("submit", result)
+        session.ride.handle = AsyncMock(return_value=result.copy())
+        await session.call({"id": "book", "name": "book_ride", "args": {"reply_language": "hi"}})
         self.assertFalse(self.frames())
-        self.session.evidence.observe("submit", {"ok": True, "state": "searching_driver"})
-        self.assertFalse(await self.session.speak_request("bn"))
-        self.assertTrue(await self.session.speak_request("hi-IN"))
-        self.assertFalse(self.session.ride.armed)
-        count = len(self.frames())
-        self.assertGreater(count, 0)
         await self.stream({"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "AAA="}}]},
-                           "outputTranscription": {"text": "Your booking number is 20."}, "turnComplete": True})
-        self.assertEqual(len(self.frames()), count)
-        self.assertFalse(self.session.audio_buffer)
-        await self.stream({"inputTranscription": {"text": "Which car?"}})
-        self.assertFalse(self.session.receipt_spoken)
+                           "outputTranscription": {"text": "Your booking number is 20."}, "generationComplete": True})
+        await session.delivery
+        self.assertEqual(session.inspect_speech.await_args.args[-1]["booking_status"], "searching_driver")
+        self.assertFalse(self.frames())
+        self.assertFalse(session.ride.armed)
+        session.trip_watch.cancel()
+        session.cancel_repair_timer()
 
     async def test_routine_fares_stream_on_first_frame_with_the_current_language(self):
         self.session.ride.ask("choose_vehicle")
@@ -232,15 +225,17 @@ class ReplyLatencyTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.session.receipt_spoken)
         self.assertFalse(self.frames())  # The dynamic driver details still go through speech verification.
 
-    async def test_assignment_clip_requires_a_successful_assignment_on_the_phone(self):
-        self.session.evidence.tool_result("book_ride", {"ok": True, "state": "driver_assigned"})
-        for action, ok, state in (("submit", True, "searching_driver"),
-                                  ("status", False, "driver_assigned"), ("quote", True, "driver_assigned")):
-            self.session.evidence.observe(action, {"ok": ok, "state": state})
-            self.assertFalse(await self.session.speak_assignment("en"))
-        self.assertFalse(self.frames())
-        self.session.evidence.observe("status", {"ok": True, "state": "driver_assigned"})
-        self.assertFalse(await self.session.speak_assignment("bn"))
-        self.assertTrue(await self.session.speak_assignment("hi"))
-        self.assertTrue(self.frames())
-        self.assertFalse(self.session.ride.armed)
+    async def test_assignment_uses_the_same_live_audio_once_before_playback_clock_finishes(self):
+        session = self.session
+        result = {"ok": True, "state": "driver_assigned", "details": {"driver": "Asha"}}
+        session.evidence.observe("status", result)
+        session.evidence.tool_result("ride_status", result)
+        session.inspect_speech.return_value = (True, "none")
+        await self.stream({"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "QUI="}}]},
+                           "outputTranscription": {"text": "Asha accepted."}, "generationComplete": True})
+        await session.delivery
+        self.assertEqual([f["data"] for f in self.frames()], ["QUI="])
+        await self.stream({"turnComplete": True})
+        self.assertEqual(len(self.frames()), 1)
+        self.assertEqual(session.inspect_speech.await_args.args[-1]["booking_status"], "driver_assigned")
+        self.assertFalse(session.ride.armed)
