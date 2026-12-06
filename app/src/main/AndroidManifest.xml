@@ -18,7 +18,8 @@
         <data android:mimeType="text/plain"/>
       </intent-filter>
     </activity>
-    <activity android:name=".WhatsAppAssessment" android:exported="false" android:excludeFromRecents="true"/>
+    <activity android:name=".WhatsAppAssessment" android:exported="false" android:excludeFromRecents="true"
+        android:taskAffinity="${applicationId}.whatsapp.review"/>
     <activity android:name=".TrustedContactActivity" android:exported="false"/>
     <activity android:name="in.sanghi.ride.CallCheckActivity" android:exported="false" android:theme="@style/Sanghi"/>
     <service android:name="in.sanghi.ride.SangiCallScreeningService" android:exported="true"

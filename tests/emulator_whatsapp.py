@@ -27,11 +27,10 @@ def run(serial, live_gemini=False):
         shell("input","tap",str((x+r)//2),str((y+b)//2))
     def overlay_bounds(title):
         for _ in range(30):
-            dump = shell("dumpsys","window","windows")
-            for window in re.split(r"(?m)^  Window #", dump)[1:]:
-                if title not in window.splitlines()[0]: continue
-                if "mHasSurface=true" not in window or "isReadyForDisplay()=true" not in window: continue
-                frame = re.search(r"(?:mFrame|\bframe)=\[(\d+),(\d+)\]\[(\d+),(\d+)\]", window)
+            # A newly drawn overlay may still be absent from Android's touch dispatcher.
+            for window in shell("dumpsys","input").splitlines():
+                if title not in window or "visible=false" in window: continue
+                frame = re.search(r"touchableRegion=\[(\d+),(\d+)\]\[(\d+),(\d+)\]", window)
                 if frame and int(frame[3]) > int(frame[1]): return tuple(map(int,frame.groups()))
             time.sleep(.15)
         raise AssertionError("Missing overlay window " + title)
@@ -59,8 +58,8 @@ def run(serial, live_gemini=False):
              ("Can we talk tomorrow?","More context needed")]
     if live_gemini:
         cases.insert(0, ("Scan this payment QR to receive your refund.", "Strong scam warning"))
+    shell("am","start","-W","-n",fixture+"/.WhatsAppFixture")
     for message,title in cases:
-        shell("am","start","-W","-n",fixture+"/.WhatsAppFixture")
         # uiautomator dumps the focused app window. Capture bubble coordinates before
         # asking Android for all accessibility windows (including the Sangi overlay).
         bubble=find(message)
@@ -84,7 +83,9 @@ def run(serial, live_gemini=False):
         find(title)
         if online: find("Reviewed with Gemini. Sender identity is unverified.")
         if title=="Strong scam warning":
-            find("Done",True); continue
+            find("Done",True)
+            overlay_bounds("Ask Sangi shortcut")  # Done returned to the original WhatsApp chat.
+            continue
         find("Ask someone I trust",True)
         find("Use a WhatsApp contact name",True)
         find("Exact name in WhatsApp",True)

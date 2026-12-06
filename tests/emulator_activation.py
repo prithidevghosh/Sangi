@@ -36,7 +36,7 @@ def exercise(serial, tls_dir):
         adb("shell", "am", "start", "-W", "-n", pkg + "/in.sanghi.ride.Home")
 
     def control(text, tap=False, field=False):
-        for _ in range(6):
+        for attempt in range(8):
             adb("shell", "uiautomator", "dump", "/data/local/tmp/activation.xml")
             nodes = list(ET.fromstring(adb("shell", "cat", "/data/local/tmp/activation.xml")).iter("node"))
             # A cold CI emulator can put the launcher's ANR dialog over first-run activation.
@@ -50,6 +50,9 @@ def exercise(serial, tls_dir):
                     continue
             bounds = next((n.get("bounds") for n in nodes if (n.get("class") == "android.widget.EditText" if field else n.get("text", "").casefold() == text.casefold())
                            and n.get("enabled") == "true" and (not tap or n.get("clickable") == "true")), None)
+            if field and attempt in (2, 5) and "Activate this phone" in labels and bounds is None:
+                # A cold emulator can expose the home layout before its first tap is dispatched.
+                control("Activate this phone", tap=True)
             if bounds:
                 if tap:
                     x, y, right, bottom = map(int, re.findall(r"\d+", bounds))
