@@ -153,3 +153,16 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         body = json.loads(gzip.decompress(post.await_args.kwargs["content"]))
         supplied = json.loads(body["contents"][0]["parts"][0]["text"])["facts"]
         self.assertEqual(supplied["tool_result"], {"fare": "₹165.42"})
+
+    async def test_paid_review_uses_verified_values_and_still_rejects_wrong_amount(self):
+        facts = self.session.evidence.snapshot("review")
+        facts["tool_result"] = {**self.quote, "instruction": "Ask about a booking"}
+        with self.verdict("none", "review", "165") as post:
+            self.assertFalse((await inspect_speech(self.session.model, "t", "Shall I book the Auto?", self.pcm, facts))[0])
+        import gzip
+        from backend.speech_guard import REVIEW_SYSTEM
+        body = json.loads(gzip.decompress(post.await_args.kwargs["content"]))
+        self.assertEqual(body["systemInstruction"]["parts"][0]["text"], REVIEW_SYSTEM)
+        supplied = json.loads(body["contents"][0]["parts"][0]["text"])["facts"]
+        self.assertEqual(supplied["tool_result"]["fare"], "₹165.42")
+        self.assertNotIn("instruction", supplied["tool_result"])
