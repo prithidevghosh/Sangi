@@ -17,7 +17,6 @@ from websockets.exceptions import WebSocketException
 from .api import Reconciliation
 from .vertex import VertexLive
 from .voice import VoiceSession
-from .trusted_check import register_trusted_check
 from .message_safety import register_message_safety
 
 PROJECT = os.environ["GOOGLE_CLOUD_PROJECT"]
@@ -78,39 +77,6 @@ def activate(body: Activation, credentials=Depends(auth)):
 
 
 class Bookings:
-    def create_check(self, ident, owner, token_hash, topic, expires):
-        db.collection("sangi_checks").document(ident).create({
-            "owner": owner, "token_hash": token_hash, "topic": topic, "expires": expires, "answer": None,
-        })
-
-    def owned_check(self, ident, owner):
-        row = db.collection("sangi_checks").document(ident).get().to_dict()
-        return row if row and row["owner"] == owner else None
-
-    def _link_document(self, token_hash):
-        from google.cloud.firestore_v1.base_query import FieldFilter
-        matches = db.collection("sangi_checks").where(filter=FieldFilter("token_hash", "==", token_hash)).limit(1)
-        return next(matches.stream(), None)
-
-    def linked_check(self, token_hash):
-        doc = self._link_document(token_hash)
-        return doc.to_dict() if doc else None
-
-    def answer_check(self, token_hash, answer, now):
-        doc = self._link_document(token_hash)
-        if not doc:
-            return False
-
-        @firestore.transactional
-        def record(tx):
-            row = doc.reference.get(transaction=tx).to_dict()
-            if not row or row["answer"] is not None or row["expires"] <= now:
-                return False
-            tx.update(doc.reference, {"answer": answer})
-            return True
-
-        return record(db.transaction())
-
     def routines(self, device):
         return db.collection("sangi_testers").document(device).collection("youtube_routines")
 
@@ -158,7 +124,6 @@ class Bookings:
 
 
 bookings = Bookings()
-register_trusted_check(app, owner, bookings)
 
 
 @app.get("/health")

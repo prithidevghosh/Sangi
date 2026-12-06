@@ -16,7 +16,6 @@ from fastapi import (
 from pydantic import BaseModel, StrictBool
 from websockets.exceptions import WebSocketException
 from .store import BookingStore
-from .trusted_check import register_trusted_check
 from google.auth.exceptions import GoogleAuthError
 from .voice import VoiceSession
 from .message_safety import register_message_safety
@@ -55,7 +54,6 @@ def create_app(*, devices, access_token, db, upstream, model):
         return identity
 
     register_message_safety(app, device)
-    register_trusted_check(app, device, store)
 
     def prune():
         for ident, s in list(sessions.items()):
