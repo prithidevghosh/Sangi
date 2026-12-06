@@ -18,7 +18,7 @@ SETUP = json.loads(Path(__file__).with_name("gemini_setup.json").read_text())
 TRACE_FIELDS = {
     "address", "pickup", "destination", "number", "options", "vehicle", "fare",
     "products", "pickupRequired", "state", "message", "ok", "noTap", "changedFare",
-    "available", "instruction", "city", "timezone", "country_code", "region",
+    "forcePickup", "use_current_pickup", "available", "instruction", "city", "timezone", "country_code", "region",
 }
 
 def trace_fields(values):
@@ -52,7 +52,7 @@ class VoiceSession:
             await self.phone.send_json(
                 {"type": "command", "id": ident, "action": name, "args": args}
             )
-            observed = await asyncio.wait_for(result, 24)
+            observed = await asyncio.wait_for(result, 65 if name == "locate_pickup" else 24)
             await self.trace("device_result", command=name, commandId=ident,
                              durationMs=round((time.monotonic() - started) * 1000),
                              result=trace_fields(observed))

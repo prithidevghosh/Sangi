@@ -124,6 +124,53 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(current["ok"])
         self.assertEqual(actions, ["search", "search_pickup", "select_pickup", "resume_destination", "select", "quote"])
 
+    async def test_current_pickup_initial_and_followup_use_only_observed_options(self):
+        async def device(command, args):
+            self.actions.append((command, args))
+            if command == "search":
+                return {"ok": True, "pickupRequired": True}
+            if command == "locate_pickup":
+                return {"ok": True}
+            self.assertEqual(command, "search_current_pickup")
+            return {"ok": True, "options": ["Park Street · East entrance"]}
+
+        self.ride.execute = device
+        for initial in (True, False):
+            self.actions.clear()
+            self.ride.reply = "मुझे संग्रहालय जाना है"
+            result = await self.ride.handle("search_destination", {
+                "address": "Museum", "use_current_pickup": initial})
+            self.assertEqual(self.actions[0][1].get("forcePickup", False), initial)
+            if not initial:
+                self.assertEqual(result["state"], "need_pickup")
+                args = {"ticket": result["ticket"], "use_current_pickup": True}
+                self.assertFalse((await self.ride.handle("search_pickup", args))["ok"])
+                self.ride.reply, self.ride.armed = "এখান থেকে নিন", True
+                result = await self.ride.handle("search_pickup", args)
+            self.assertEqual(result["state"], "choose_pickup")
+            self.assertEqual(result["options"], ["Park Street · East entrance"])
+            self.assertEqual(self.actions[1:], [("locate_pickup", {}), ("search_current_pickup", {})])
+            self.assertEqual(self.ride.destination_query, "Museum")
+
+    async def test_unavailable_location_allows_named_pickup_without_losing_destination(self):
+        async def device(command, args):
+            if command == "search":
+                return {"ok": True, "pickupRequired": True}
+            if command == "locate_pickup":
+                return {"ok": False, "message": "Phone Location is off."}
+            self.assertEqual((command, args), ("search_pickup", {"address": "Park gate"}))
+            return {"ok": True, "options": ["Park gate"]}
+
+        self.ride.execute = device
+        self.ride.reply = "pick me up here for the museum"
+        result = await self.ride.handle("search_destination", {"address": "Museum", "use_current_pickup": True})
+        self.assertEqual(result["state"], "need_pickup")
+        self.assertIn("off", result["instruction"])
+        self.ride.reply, self.ride.armed = "Park gate", True
+        result = await self.ride.handle("search_pickup", {"ticket": result["ticket"], "address": "Park gate"})
+        self.assertEqual(result["state"], "choose_pickup")
+        self.assertEqual(self.ride.destination_query, "Museum")
+
     async def test_phone_cannot_substitute_another_destination_at_review(self):
         async def observe(action, args):
             if action == "select":

@@ -100,13 +100,33 @@ class Ride:
             "instruction": f"Read the {kind} matches briefly, keeping distinguishing details. Ask which one and wait.",
         }
 
-    async def search_drop(self, command):
-        result = await self.execute(command, {"address": self.destination_query})
+    def need_pickup(self, instruction):
+        return {**self.ask("need_pickup"), "instruction": instruction}
+
+    async def pickup_matches(self, *, current=False, address=""):
+        if current:
+            location = await self.execute("locate_pickup", {})
+            if not location.get("ok"):
+                reason = location.get("message") or "Could not locate this phone."
+                return self.need_pickup(f"Explain this aloud: {reason} Ask for a nearby landmark or offer to retry.")
+            result = await self.execute("search_current_pickup", {})
+        else:
+            result = await self.execute("search_pickup", {"address": address})
+        if result.get("pickupRequired"):
+            return self.need_pickup("Uber did not show a clear pickup match. Ask for a nearby landmark.")
+        return self.choices(result, "pickup")
+
+    async def search_drop(self, command, current=False):
+        args = {"address": self.destination_query}
+        if current:
+            args["forcePickup"] = True
+        result = await self.execute(command, args)
         if result.get("ok") and result.get("pickupRequired"):
-            return {
-                **self.ask("need_pickup"),
-                "instruction": "Ask where to pick the rider up. Wait for the spoken address, then call search_pickup.",
-            }
+            if current:
+                return await self.pickup_matches(current=True)
+            return self.need_pickup("Ask where to pick the rider up. Wait for their answer, then call search_pickup.")
+        if current and result.get("ok"):
+            return error("Update Sangi on this phone to use current-location pickup.")
         return self.choices(result, "destination")
 
     async def handle(self, name, args):
@@ -129,7 +149,7 @@ class Ride:
             self.vehicle = str(args.get("vehicle", "")).strip()
             self.destination_query = address.strip()
             self.confirmed_pickup = ""
-            return await self.search_drop("search")
+            return await self.search_drop("search", current=args.get("use_current_pickup") is True)
         expected = {
             "search_pickup": "choose_pickup" if self.state == "choose_pickup" else "need_pickup",
             "confirm_pickup": "choose_pickup",
@@ -166,11 +186,12 @@ class Ride:
         self.reply = ""
         self.armed = False
         if name == "search_pickup":
+            if args.get("use_current_pickup") is True:
+                return await self.pickup_matches(current=True)
             address = args.get("address")
             if not isinstance(address, str) or not 2 <= len(address.strip()) <= 220:
                 return error("Ask for a more specific pickup.")
-            result = await self.execute("search_pickup", {"address": address.strip()})
-            return self.choices(result, "pickup")
+            return await self.pickup_matches(address=address.strip())
         if name in {"confirm_pickup", "confirm_destination"}:
             index = args.get("number")
             if type(index) is not int or not 1 <= index <= len(self.options):
