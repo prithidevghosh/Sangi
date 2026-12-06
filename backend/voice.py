@@ -28,9 +28,13 @@ SETUP = json.loads(Path(__file__).with_name("gemini_setup.json").read_text())
 
 
 CALL_INDICATORS = ("share_code", "remote_access", "threatened_payment", "money_lost", "payment", "otp_notice")
-SAFETY_TOOLS = {"assess_message", "check_recent_call"}
+SAFETY_TOOLS = {"assess_message", "check_recent_call", "select_whatsapp_message"}
 SETUP["setup"]["tools"][0]["functionDeclarations"].extend([
     YOUTUBE_DECLARATION, MESSAGE_TOOL, BEGIN_REPLY, {
+        "name": "select_whatsapp_message",
+        "description": "When the user asks if this visible WhatsApp message is trusted or a scam, activate the on-phone bubble selector. Ask them to tap the message. Do not guess about its contents.",
+        "parameters": {"type": "OBJECT", "properties": {}},
+    }, {
         "name": "check_recent_call",
         "description": "Read the most recent on-device call-screening or touch checklist observation. "
                        "No call audio or caller identity is provided. Use when asked about a suspicious call. "
@@ -232,7 +236,9 @@ class VoiceSession:
             elif name in SAFETY_TOOLS:
                 self.ride.reset()
                 self.safety_turn = True
-                if name == "assess_message":
+                if name == "select_whatsapp_message":
+                    reply = await self.command(name, {})
+                elif name == "assess_message":
                     reply = assess_spoken_message(args)
                 elif args and (set(args) != {"reported_request"} or args["reported_request"] not in CALL_INDICATORS):
                     reply = error("Describe what the caller asked for without saying any private details.")

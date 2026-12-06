@@ -1,0 +1,136 @@
+package in.sanghi.ride;
+
+import android.content.Intent;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.*;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.*;
+import java.util.ArrayList;
+
+/** Two taps select one bubble. The selection layer absorbs the tap, including taps on URLs. */
+final class WhatsAppSelector {
+  private final RideAccess service;
+  private final WindowManager windows;
+  private final Handler main = new Handler(Looper.getMainLooper());
+  private boolean scheduled;
+  private final Runnable update = () -> { scheduled = false; sync(); };
+  private View overlay;
+  private boolean selecting;
+  private int chatWindow;
+  private String title;
+  private final ArrayList<Bubble> snapshot = new ArrayList<>();
+  private static final String PREFIX = TrustedWhatsApp.PACKAGE + ":id/";
+
+  WhatsAppSelector(RideAccess service) {
+    this.service = service;
+    windows = service.getSystemService(WindowManager.class);
+  }
+
+  void refresh() { if (!scheduled) { scheduled = true; main.postDelayed(update, 80); } }
+
+  private String chat(AccessibilityNodeInfo root) {
+    if (root != null) for (var n : root.findAccessibilityNodeInfosByViewId(PREFIX + "conversation_contact_name"))
+      if (n.isVisibleToUser() && n.getText() != null) return n.getText().toString();
+    return "";
+  }
+
+  void close() {
+    main.removeCallbacks(update);
+    scheduled = false;
+    if (overlay != null) windows.removeViewImmediate(overlay);
+    overlay = null;
+    selecting = false;
+    snapshot.clear();
+    title = null;
+  }
+
+  private void sync() {
+    var root = service.foregroundRoot(TrustedWhatsApp.PACKAGE);
+    String current = chat(root);
+    if (current.isEmpty()) { close(); return; }
+    if (overlay != null && chatWindow == root.getWindowId() && current.equals(title)) return;
+    close();
+    chatWindow = root.getWindowId();
+    title = current;
+    var button = new Button(service);
+    button.setAllCaps(false);
+    button.setText("Ask Sangi");
+    button.setOnClickListener(v -> select());
+    show(button, false);
+  }
+
+  private void show(View view, boolean full) {
+    int size = full ? -1 : -2;
+    var params = new WindowManager.LayoutParams(size, size,
+        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+    params.gravity = full ? Gravity.FILL : Gravity.END | Gravity.CENTER_VERTICAL;
+    overlay = view;
+    windows.addView(view, params);
+  }
+
+  boolean select() {
+    var root = service.foregroundRoot(TrustedWhatsApp.PACKAGE);
+    String current = chat(root);
+    if (current.isEmpty()) return false;
+    close();
+    chatWindow = root.getWindowId();
+    title = current;
+    snapshot.addAll(bubbles(root));
+    if (snapshot.isEmpty()) {
+      Toast.makeText(service, "Scroll to a readable text message and try again.", Toast.LENGTH_LONG).show();
+      refresh();
+      return false;
+    }
+    selecting = true;
+    var layer = new FrameLayout(service);
+    layer.setBackgroundColor(0x19000000);
+    var cancel = new Button(service);
+    cancel.setText("Tap the message to check · Cancel");
+    cancel.setAllCaps(false);
+    cancel.setOnClickListener(v -> { close(); refresh(); });
+    layer.addView(cancel, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+    layer.setOnTouchListener((v,event) -> {
+      if (event.getActionMasked() == MotionEvent.ACTION_UP)
+        choose((int)event.getRawX(), (int)event.getRawY());
+      return true;
+    });
+    show(layer, true);
+    layer.announceForAccessibility("Tap the message you want Sangi to check.");
+    return true;
+  }
+
+  private static final class Bubble {
+    final Rect bounds = new Rect();
+    final String text;
+    Bubble(AccessibilityNodeInfo n) { n.getBoundsInScreen(bounds); text = n.getText().toString(); }
+  }
+
+  private ArrayList<Bubble> bubbles(AccessibilityNodeInfo root) {
+    var list = new ArrayList<Bubble>();
+    for (var n : root.findAccessibilityNodeInfosByViewId(PREFIX + "message_text"))
+      if (n.isVisibleToUser() && n.getText() != null) list.add(new Bubble(n));
+    return list;
+  }
+
+  private void choose(int x, int y) {
+    if (!selecting) return;
+    var root = service.foregroundRoot(TrustedWhatsApp.PACKAGE);
+    String selected = null;
+    if (root != null && root.getWindowId() == chatWindow && title.equals(chat(root))) {
+      for (var old : snapshot) if (old.bounds.contains(x, y))
+        for (var now : bubbles(root)) if (now.bounds.equals(old.bounds) && now.text.equals(old.text)) selected = now.text;
+    }
+    close();
+    if (selected == null || selected.isBlank() || selected.length() > 12000) {
+      Toast.makeText(service, "I couldn’t select that text. Tap Ask Sangi to try again.", Toast.LENGTH_LONG).show();
+      refresh();
+      return;
+    }
+    service.startActivity(new Intent(service, WhatsAppAssessment.class)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("selected", selected));
+  }
+}
