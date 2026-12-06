@@ -10,6 +10,9 @@ final class RideFlow {
   enum Stage {
     IDLE,
     SEARCHING,
+    NEED_PICKUP,
+    PICKUPS,
+    PICKUP_SET,
     DESTINATIONS,
     SELECTING,
     REVIEW,
@@ -94,8 +97,9 @@ final class RideFlow {
 
   void execute(String action, JSONObject args, Reply cb) {
     switch (action) {
-      case "search" -> search(args.optString("address"), cb);
-      case "select" -> select(args, cb);
+      case "search", "resume_destination", "search_pickup" -> search(action, args.optString("address"), cb);
+      case "select_pickup" -> select(args, true, cb);
+      case "select" -> select(args, false, cb);
       case "quote" -> quote(args, cb);
       case "submit" -> book(args, cb);
       case "status" -> status(cb);
@@ -108,7 +112,13 @@ final class RideFlow {
     }
   }
 
-  void search(String address, Reply cb) {
+  void search(String action, String address, Reply cb) {
+    boolean forPickup = action.equals("search_pickup");
+    boolean resuming = action.equals("resume_destination");
+    if ((forPickup && stage != Stage.NEED_PICKUP) || (resuming && stage != Stage.PICKUP_SET)) {
+      finishError(cb, "The pickup step changed. Please start the search again.");
+      return;
+    }
     if (prefs.getBoolean("pending", false)) {
       cb.send(
           json(
@@ -137,7 +147,7 @@ final class RideFlow {
     }
     if (screen() == null) ctx.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     message("Looking in Uber for “" + address + "”…");
-    final boolean[] opened = {false}, typed = {false};
+    final boolean[] opened = {false}, typed = {false}, leftFare = {false};
     final String[] previous = {""}, stable = {""};
     final long[] first = {0}, wrote = {0};
     await(
@@ -145,23 +155,33 @@ final class RideFlow {
         () -> {
           var s = screen();
           if (s == null) return false;
-          if (s.has("(?iu)enter pickup (?:location|point)") && s.has("(?iu)location sharing disabled.*")) {
-            finishError(cb, "Uber needs a pickup. Enter a pickup in Uber or turn on Location, then ask me again.");
-            return true;
+          if (!forPickup && !resuming) {
+            var location = ctx.getSystemService(android.location.LocationManager.class);
+            if ((location != null && !location.isLocationEnabled())
+                || s.has("(?iu)enter pickup (?:location|point)")) {
+              stage = Stage.NEED_PICKUP;
+              message("Where should Uber pick you up?");
+              cb.send(json("ok", true, "pickupRequired", true));
+              return true;
+            }
           }
-          var field = s.dropField();
+          var field = forPickup ? s.pickupField() : s.dropField();
           if (field == null) {
+            if (forPickup && !leftFare[0] && s.has("(?iu)choose a ride(?:\\s+.*)?")) {
+              // Return to route editing before entering a new pickup on a warm start.
+              leftFare[0] = RideAccess.current.performGlobalAction(RideAccess.GLOBAL_ACTION_BACK);
+              return false;
+            }
             if (!opened[0]) {
-              var to =
-                  s.button(
-                      "(?:Where to\\??|Enter (?:a )?destination|Search destination|Change"
-                          + " destination)(?: · .*?)?");
+              var to = forPickup ? s.pickupEntry() :
+                  s.button("(?:Where to\\??|Enter (?:a )?destination|Search destination|Change"
+                      + " destination)(?: · .*?)?");
               if (to != null) opened[0] = to.tap();
             }
             return false;
           }
           if (!typed[0]) {
-            previous[0] = labels(s.options(address)).toString();
+            previous[0] = labels(s.options(address, forPickup)).toString();
             boolean alreadyEntered = address.contentEquals(RideAccess.str(field.getText()));
             if (alreadyEntered) previous[0] = "";
             typed[0] = alreadyEntered || s.setAddress(field, address);
@@ -170,7 +190,7 @@ final class RideFlow {
           }
           if (!address.equals(RideAccess.str(field.getText()))
               || SystemClock.elapsedRealtime() - wrote[0] < 650) return false;
-          var opts = labels(s.options(address));
+          var opts = labels(s.options(address, forPickup));
           String key = opts.toString();
           if (opts.isEmpty() || key.equals(previous[0])) return false;
           if (!key.equals(stable[0])) {
@@ -180,8 +200,9 @@ final class RideFlow {
           }
           if (SystemClock.elapsedRealtime() - first[0] < 550) return false;
           shown = opts;
-          stage = Stage.DESTINATIONS;
-          message("Is this your destination?\n" + String.join("\n", shown));
+          stage = forPickup ? Stage.PICKUPS : Stage.DESTINATIONS;
+          message((forPickup ? "Is this your pickup?" : "Is this your destination?")
+              + "\n" + String.join("\n", shown));
           cb.send(json("ok", true, "options", new JSONArray(shown)));
           return true;
         },
@@ -198,22 +219,21 @@ final class RideFlow {
     return l;
   }
 
-  void select(JSONObject a, Reply cb) {
-    int i = shown.indexOf(a.optString("destination"));
-    if (stage != Stage.DESTINATIONS
+  void select(JSONObject a, boolean forPickup, Reply cb) {
+    int i = shown.indexOf(a.optString(forPickup ? "pickup" : "destination"));
+    if (stage != (forPickup ? Stage.PICKUPS : Stage.DESTINATIONS)
         || i < 0
         || !new JSONArray(shown).toString().equals(String.valueOf(a.optJSONArray("options")))) {
       finishError(cb, "The selected address is no longer displayed.");
       return;
     }
     var s = screen();
-    if (s == null
-        || s.dropField() == null
-        || !query.equals(RideAccess.str(s.dropField().getText()))) {
-      finishError(cb, "Uber’s destination screen changed. Search again.");
+    var field = s == null ? null : (forPickup ? s.pickupField() : s.dropField());
+    if (field == null || !query.equals(RideAccess.str(field.getText()))) {
+      finishError(cb, "Uber’s address screen changed. Search again.");
       return;
     }
-    var options = s.options(query);
+    var options = s.options(query, forPickup);
     chosen = shown.get(i);
     duplicateName =
         shown.stream()
@@ -222,6 +242,12 @@ final class RideFlow {
             > 1;
     if (!labels(options).equals(shown) || !options.get(i).tap()) {
       finishError(cb, "The addresses changed. Ask me to search again.");
+      return;
+    }
+    if (forPickup) {
+      stage = Stage.PICKUP_SET;
+      message("Pickup selected. Looking for your destination…");
+      cb.send(json("ok", true));
       return;
     }
     stage = Stage.SELECTING;

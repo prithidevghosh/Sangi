@@ -132,6 +132,26 @@ public final class RideAccess extends AccessibilityService {
       return false;
     }
 
+    AccessibilityNodeInfo pickupField() {
+      for (var n : nodes)
+        if (n.isEditable() && !n.isPassword() && inside(n, "ub__location_edit_search_pickup_edit"))
+          return n;
+      return null;
+    }
+
+    Row pickupEntry() {
+      for (var n : nodes) {
+        String label = own(n);
+        if (!label.matches("(?iu)enter pickup (?:location|point)")
+            && !str(n.getViewIdResourceName()).endsWith(":id/ub__location_edit_search_pickup_view"))
+          continue;
+        var action = n;
+        for (int depth = 0; action != null && depth < 3; depth++, action = action.getParent())
+          if (action.isClickable() && action.isEnabled()) return new Row(action, label);
+      }
+      return null;
+    }
+
     AccessibilityNodeInfo dropField() {
       var candidates = new ArrayList<AccessibilityNodeInfo>();
       for (var n : nodes)
@@ -171,11 +191,12 @@ public final class RideAccess extends AccessibilityService {
         Pattern.compile(
             "(?:₹|INR|Rs\\.?)\\s*[0-9][0-9,]*(?:\\.[0-9]{1,2})?", Pattern.CASE_INSENSITIVE);
 
-    List<Row> options(String query) {
-      if (dropField() == null) return List.of();
+    List<Row> options(String query, boolean forPickup) {
+      if ((forPickup ? pickupField() : dropField()) == null) return List.of();
       var matched = new LinkedHashMap<String, Row>();
       boolean hasUberResults = nodes.stream().anyMatch(n ->
           str(n.getViewIdResourceName()).endsWith(":id/ub__text_search_v2_results"));
+      if (forPickup && !hasUberResults) return List.of();
       for (var r : rows) {
         var n = r.action;
         if (hasUberResults) {
