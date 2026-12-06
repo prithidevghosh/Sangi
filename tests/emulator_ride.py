@@ -28,6 +28,7 @@ SCENARIOS = (
     "wrong_address",
     "decline",
     "missing_pickup",
+    "current_location_off",
     "uncertain",
     "multi_step",
     "unsupported_ui",
@@ -249,10 +250,28 @@ async def exercise(ws, case):
         assert counts() == 1
         return received
 
-    await user("Book a ride to the Blue Peacock Library")
-    options = await tool(
-        "search_destination", {"address": "Blue Peacock Library"}, "search"
-    )
+    if case == "current_location_off":
+        old_mode = shell("settings", "get", "secure", "location_mode")
+        shell("cmd", "location", "set-location-enabled", "false")
+        try:
+            await user("मेरे को करंट लोकेशन से पिक अप कीजिए, लाइब्रेरी जाना है")
+            prompt = await tool("search_destination", {
+                "address": "Blue Peacock Library", "use_current_pickup": True}, "current")
+            assert prompt["state"] == "need_pickup" and "off" in prompt["instruction"], prompt
+            await spoken_question()
+            await user("Lake Road")
+            pickup = await tool("search_pickup", {"ticket": prompt["ticket"], "address": "Lake Road"}, "landmark")
+            assert pickup["options"] == ["Lake Road · Bengaluru"], pickup
+            await spoken_question()
+            await user("हाँ")
+            options = await tool("confirm_pickup", {"ticket": pickup["ticket"], "number": 1}, "confirm")
+        finally:
+            shell("settings", "put", "secure", "location_mode", old_mode)
+    else:
+        await user("Book a ride to the Blue Peacock Library")
+        options = await tool(
+            "search_destination", {"address": "Blue Peacock Library"}, "search"
+        )
     assert options.get("state") == "choose_destination", options
     assert options["options"] == [
         "Blue Peacock Library · North Gate, Bengaluru",
@@ -284,6 +303,9 @@ async def exercise(ws, case):
         and quote["fare"] == "₹184"
         and "South Gate" in quote["destination"]
     ), quote
+    if case == "current_location_off":
+        assert quote["pickup"] == "Lake Road" and counts() == 0, quote
+        return received
     # A model emitting a booking tool without a fresh rider turn must have no effect.
     premature = await tool("book_ride", {"ticket": quote["ticket"]}, "premature")
     assert not premature["ok"] and counts() == 0, premature

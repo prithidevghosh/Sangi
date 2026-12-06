@@ -1,1 +1,6 @@
-<resources><item type="id" name="search_results"/></resources>
+<resources>
+  <item type="id" name="search_results"/>
+  <item type="id" name="ub__location_edit_search_pickup_view"/>
+  <item type="id" name="ub__location_edit_search_pickup_edit"/>
+  <item type="id" name="ub__text_search_v2_results"/>
+</resources>

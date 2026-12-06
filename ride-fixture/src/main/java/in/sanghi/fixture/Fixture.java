@@ -15,6 +15,7 @@ public final class Fixture extends Activity {
   LinearLayout page, results;
   String query = "", chosen = "", product = "Uber Go", state = "home";
   int price = 184;
+  String pickup = "Lake Road Gate 2";
   boolean multi, missingPickup, unknownResult, replaceOptions, submitted;
   final Handler ui = new Handler(Looper.getMainLooper());
   final BroadcastReceiver controls =
@@ -83,6 +84,7 @@ public final class Fixture extends Activity {
   void search() {
     base();
     state = "search";
+    button(pickup, v -> editPickup()).setId(R.id.ub__location_edit_search_pickup_view);
     text("Enter destination");
     var input = new EditText(this);
     input.setSingleLine(true);
@@ -106,6 +108,33 @@ public final class Fixture extends Activity {
         });
   }
 
+  void editPickup() {
+    base();
+    var field = new EditText(this);
+    field.setId(R.id.ub__location_edit_search_pickup_edit);
+    field.setSingleLine(true);
+    page.addView(field);
+    var list = new LinearLayout(this);
+    list.setId(R.id.ub__text_search_v2_results);
+    page.addView(list);
+    field.addTextChangedListener(new TextWatcher() {
+      public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+      public void afterTextChanged(Editable s) {}
+      public void onTextChanged(CharSequence s, int start, int before, int count) {
+        list.removeAllViews();
+        String name = s.toString();
+        if (name.isBlank()) return;
+        var row = new LinearLayout(Fixture.this);
+        row.setContentDescription(name + ", Bengaluru");
+        var title = new TextView(Fixture.this);
+        title.setText(name);
+        row.addView(title);
+        row.setOnClickListener(v -> { pickup = name; search(); });
+        list.addView(row);
+      }
+    });
+  }
+
   void suggest() {
     results.removeAllViews();
     if (query.isBlank()) return;
@@ -125,7 +154,7 @@ public final class Fixture extends Activity {
   }
 
   void route() {
-    if (!missingPickup) text("Pickup: Lake Road Gate 2");
+    if (!missingPickup) text("Pickup: " + pickup);
     text("Destination: " + chosen);
   }
 
