@@ -91,8 +91,9 @@ def open_test_app():
 
 def tap_text(text):
     for attempt in range(3):
-        xml = shell("uiautomator", "dump", "/sdcard/window.xml")
-        root = ET.fromstring(adb("exec-out", "cat", "/sdcard/window.xml"))
+        shell("uiautomator", "dump", "/sdcard/window.xml")
+        xml = adb("exec-out", "cat", "/sdcard/window.xml")
+        root = ET.fromstring(xml)
         for node in root.iter("node"):
             if text.casefold() in (
                 node.get("text", "").casefold(),
@@ -560,6 +561,9 @@ async def run(cases):
         except Exception as e:  # noqa: BLE001 - report the server task exception to the test runner.
             await completed.put((0, e))
 
+    shell("input", "keyevent", "KEYCODE_WAKEUP")
+    shell("wm", "dismiss-keyguard")
+    shell("svc", "power", "stayon", "true")
     adb("reverse", "tcp:8790", "tcp:8790")
 
     def restart_after_uncertain():
