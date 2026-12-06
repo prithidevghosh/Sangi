@@ -3,6 +3,9 @@
 import asyncio
 import base64
 import json
+import logging
+import re
+import time
 import uuid
 from pathlib import Path
 from websockets.asyncio.client import connect
@@ -12,8 +15,18 @@ from .rides import Ride, error
 SETUP = json.loads(Path(__file__).with_name("gemini_setup.json").read_text())
 
 
+TRACE_FIELDS = {
+    "address", "pickup", "destination", "number", "options", "vehicle", "fare",
+    "products", "pickupRequired", "state", "message", "ok", "noTap", "changedFare",
+    "available", "instruction", "city", "timezone", "country_code", "region",
+}
+
+def trace_fields(values):
+    return {key: value for key, value in values.items() if key in TRACE_FIELDS}
+
+
 class VoiceSession:
-    def __init__(self, phone, provider, token, model, device, store):
+    def __init__(self, phone, provider, token, model, device, store, diagnostic_id=None):
         self.phone, self.provider, self.token = phone, provider, token
         self.model = model
         self.ride = Ride(device, store, self.command)
@@ -21,16 +34,32 @@ class VoiceSession:
         self.completed = {}
         self.worker = None
         self.ready = False
+        self.diagnostic_id = diagnostic_id if isinstance(diagnostic_id, str) and re.fullmatch(
+            r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", diagnostic_id
+        ) else None
+
+    async def trace(self, event, **detail):
+        if self.diagnostic_id:
+            await self.phone.send_json({"type": "diagnostic", "event": event, "detail": detail})
 
     async def command(self, name, args):
         ident = str(uuid.uuid4())
         result = asyncio.get_running_loop().create_future()
         self.pending[ident] = result
+        started = time.monotonic()
         try:
+            await self.trace("device_command", command=name, commandId=ident, args=trace_fields(args))
             await self.phone.send_json(
                 {"type": "command", "id": ident, "action": name, "args": args}
             )
-            return await asyncio.wait_for(result, 24)
+            observed = await asyncio.wait_for(result, 24)
+            await self.trace("device_result", command=name, commandId=ident,
+                             durationMs=round((time.monotonic() - started) * 1000),
+                             result=trace_fields(observed))
+            return observed
+        except TimeoutError:
+            await self.trace("device_timeout", command=name, commandId=ident)
+            raise
         finally:
             self.pending.pop(ident, None)
 
@@ -38,6 +67,8 @@ class VoiceSession:
         ident, name = fc["id"], fc["name"]
         try:
             args = fc.get("args", {})
+            await self.trace("tool_call", tool=name, callId=ident, state=self.ride.state,
+                             armed=self.ride.armed, heardReply=bool(self.ride.reply.strip()), args=trace_fields(args))
             if name in ("get_current_date", "get_current_weather"):
                 self.ride.reset()
                 if name == "get_current_date":
@@ -57,6 +88,7 @@ class VoiceSession:
         await self.respond(ident, name, reply)
 
     async def respond(self, ident, name, result):
+        await self.trace("tool_result", tool=name, callId=ident, state=self.ride.state, result=trace_fields(result))
         await self.google.send(
             json.dumps(
                 {
@@ -73,12 +105,23 @@ class VoiceSession:
         async for raw in self.google:
             msg = json.loads(raw)
             if "error" in msg:
+                await self.trace("provider_error", code=msg["error"].get("code"))
                 raise RuntimeError("provider_error")
             if "setupComplete" in msg:
                 self.ready = True
+                await self.trace("provider_ready", model=self.model.rsplit("/", 1)[-1])
                 await self.phone.send_json({"type": "ready"})
             content = msg.get("serverContent", {})
             self.ride.listen(content)
+            if self.diagnostic_id:
+                for field, who in (("inputTranscription", "rider"), ("outputTranscription", "sangi")):
+                    text = content.get(field, {}).get("text")
+                    if text:
+                        await self.trace("transcript", speaker=who, text=text)
+                if content.get("turnComplete"):
+                    await self.trace("turn_complete", state=self.ride.state)
+                if msg.get("goAway"):
+                    await self.trace("provider_go_away", timeLeft=msg["goAway"].get("timeLeft"))
             if content.get("inputTranscription"):
                 await self.phone.send_json({"type": "activity"})
             if content.get("interrupted"):
@@ -89,6 +132,7 @@ class VoiceSession:
                     await self.phone.send_json({"type": "audio", "data": blob["data"]})
             cancelled = msg.get("toolCallCancellation", {}).get("ids", [])
             if self.worker and not self.worker.done() and self.worker.get_name() in cancelled:
+                await self.trace("tool_cancelled", callId=self.worker.get_name(), state=self.ride.state)
                 self.worker.cancel()
                 self.ride.reset()
                 await self.phone.send_json({"type": "cancel"})
@@ -139,6 +183,22 @@ class VoiceSession:
                 raise ValueError("unknown message")
 
     async def run(self):
+        reason = "upstream_closed"
+        try:
+            await self._stream()
+        except BaseException as exc:
+            reason = type(exc).__name__
+            code = getattr(exc, "code", None)
+            if isinstance(code, int):
+                reason += f"_{code}"
+            raise
+        finally:
+            if self.diagnostic_id:
+                # Cloud-side correlation is useful even when the phone has lost its socket.
+                logging.getLogger(__name__).warning("voice_trace_end trace=%s reason=%s state=%s",
+                                                    self.diagnostic_id, reason, self.ride.state)
+
+    async def _stream(self):
         async with connect(
             self.provider,
             additional_headers={"Authorization": f"Bearer {self.token}"},

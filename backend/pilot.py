@@ -222,7 +222,8 @@ async def stream(ws: WebSocket, ident: str):
     try:
         await ws.accept()
         token = await asyncio.to_thread(vertex.access_token)
-        voice = VoiceSession(ws, vertex.endpoint, token, vertex.model, device, bookings)
+        voice = VoiceSession(ws, vertex.endpoint, token, vertex.model, device, bookings,
+                             ws.headers.get("x-sangi-diagnostic"))
         tasks = [asyncio.create_task(voice.run()), asyncio.create_task(maintain_lease(ref, ident))]
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)

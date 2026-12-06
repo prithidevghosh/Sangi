@@ -139,7 +139,7 @@ def create_app(*, devices, access_token, db, upstream, model):
         try:
             await ws.accept()
             await VoiceSession(
-                ws, upstream, s["provider_token"], model, s["owner"], store
+                ws, upstream, s["provider_token"], model, s["owner"], store, ws.headers.get("x-sangi-diagnostic")
             ).run()
         except (
             WebSocketException,
