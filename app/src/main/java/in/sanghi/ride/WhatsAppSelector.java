@@ -76,6 +76,7 @@ final class WhatsAppSelector {
     var params = new WindowManager.LayoutParams(size, size,
         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+    params.setTitle(full ? "Sangi message selection" : "Ask Sangi shortcut");
     params.gravity = full ? Gravity.FILL : Gravity.END | Gravity.CENTER_VERTICAL;
     overlay = view;
     windows.addView(view, params);

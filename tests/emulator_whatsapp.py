@@ -25,13 +25,24 @@ def run(serial, live_gemini=False):
     def tap(n):
         x,y,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
         shell("input","tap",str((x+r)//2),str((y+b)//2))
+    def overlay_bounds(title):
+        for _ in range(30):
+            dump = shell("dumpsys","window","windows")
+            for window in re.split(r"(?m)^  Window #", dump)[1:]:
+                if title not in window.splitlines()[0]: continue
+                if "mHasSurface=true" not in window: continue
+                frame = re.search(r"(?:mFrame|\bframe)=\[(\d+),(\d+)\]\[(\d+),(\d+)\]", window)
+                if frame and int(frame[3]) > int(frame[1]): return tuple(map(int,frame.groups()))
+            time.sleep(.15)
+        raise AssertionError("Missing overlay window " + title)
     def find(label, click=False):
         for _ in range(5):
             found=next((n for n in nodes() if n.get("text","").casefold()==label.casefold()),None)
             if found is not None:
                 if click: tap(found)
                 return found
-        raise AssertionError("Missing "+label)
+        focus = [line.strip() for line in shell("dumpsys","window").splitlines() if "mCurrentFocus=" in line]
+        raise AssertionError(f"Missing {label}; focused window {focus}")
     shell("input","keyevent","KEYCODE_WAKEUP")
     shell("wm","dismiss-keyguard")
     shell("settings","put","secure","enabled_accessibility_services",qa+"/in.sanghi.ride.RideAccess")
@@ -53,14 +64,11 @@ def run(serial, live_gemini=False):
         # uiautomator dumps the focused app window. Capture bubble coordinates before
         # asking Android for all accessibility windows (including the Sangi overlay).
         bubble=find(message)
-        for _ in range(20):
-            data=shell("dumpsys","window","windows")
-            if re.search(r"ty=(?:2032|ACCESSIBILITY_OVERLAY)",data): break
-            time.sleep(.25)
-        else: raise AssertionError("Missing WhatsApp overlay")
-        w,h=map(int,re.findall(r"(\d+)x(\d+)",shell("wm","size"))[-1])
-        shell("input","tap",str(w-52),str(h//2))
-        time.sleep(.25); tap(bubble)
+        shortcut = overlay_bounds("Ask Sangi shortcut")
+        x, y, r, b = shortcut
+        shell("input","tap",str((x+r)//2),str((y+b)//2))
+        overlay_bounds("Sangi message selection")
+        tap(bubble)
         online = message.startswith("Scan this")
         find("Check with Gemini" if online else "Check on this phone",True)
         find(title)
@@ -69,7 +77,10 @@ def run(serial, live_gemini=False):
             find("Done",True); continue
         find("Ask someone I trust",True)
         find("Use a WhatsApp contact name",True)
-        shell("input","text","Prithvi"); find("Use contact",True)
+        find("Exact name in WhatsApp",True)
+        shell("input","text","Prithvi")
+        find("Prithvi")
+        find("Use contact",True)
         find("Send to Prithvi on WhatsApp",True)
         find("Different contact")
         find("Select Prithvi",True)
