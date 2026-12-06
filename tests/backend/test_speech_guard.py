@@ -140,3 +140,16 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
             client.post.side_effect = [httpx.Response(status)]
             self.assertEqual((await request_review(client, "https://example.test", {}, b"x")).status_code, status)
             self.assertEqual(client.post.await_count, 1)
+
+    async def test_prefix_audit_cannot_treat_the_expected_next_question_as_heard(self):
+        import gzip
+        facts = self.session.evidence.snapshot("review")
+        facts["opening_phrase_only"] = True
+        facts["tool_result"] = {"fare": "₹165.42", "instruction": "Ask whether to book",
+                                "question_to_ask": "Shall I book it?"}
+        with self.verdict("none", "review", "165.42") as post:
+            self.assertEqual(await inspect_speech(self.session.model, "t", "Park Gate.", self.pcm, facts),
+                             (False, "none"))
+        body = json.loads(gzip.decompress(post.await_args.kwargs["content"]))
+        supplied = json.loads(body["contents"][0]["parts"][0]["text"])["facts"]
+        self.assertEqual(supplied["tool_result"], {"fare": "₹165.42"})
