@@ -15,13 +15,17 @@ public final class Fixture extends Activity {
   LinearLayout page, results;
   String query = "", chosen = "", product = "Uber Go", state = "home";
   int price = 184;
-  boolean compareFares;
+  boolean compareFares, loadingFares;
   String pickup = "Lake Road Gate 2";
   boolean multi, missingPickup, unknownResult, replaceOptions, submitted;
   final Handler ui = new Handler(Looper.getMainLooper());
   final BroadcastReceiver controls =
       new BroadcastReceiver() {
         public void onReceive(Context c, Intent i) {
+          if (i.getBooleanExtra("faresReady", false)) {
+            loadingFares = false;
+            if (state.equals("quote")) quote();
+          }
           if (i.hasExtra("price")) {
             price = i.getIntExtra("price", 184);
             if (state.equals("quote")) quote();
@@ -43,6 +47,7 @@ public final class Fixture extends Activity {
           .putBoolean("missingPickup", getIntent().getBooleanExtra("missingPickup", false))
           .putBoolean("unknown", getIntent().getBooleanExtra("unknown", false))
           .commit();
+    loadingFares = flags.getBoolean("loadingFares", false);
     compareFares = flags.getBoolean("compareFares", false);
     if (compareFares) product = "Auto";
     multi = flags.getBoolean("multi", false);
@@ -186,6 +191,7 @@ public final class Fixture extends Activity {
     state = "quote";
     base();
     route();
+    if (loadingFares) { text("Finding rides"); return; }
     if (compareFares) fareList();
     else for (String p : new String[] {"Uber Go", "Uber Auto"}) {
       var b =

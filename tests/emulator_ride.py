@@ -26,6 +26,7 @@ SCENARIOS = (
     "success",
     "fare_change",
     "compare_fares",
+    "fare_retry",
     "wrong_address",
     "decline",
     "missing_pickup",
@@ -160,7 +161,8 @@ def prepare(case, first):
     # Android can discard launch extras when another task quickly becomes foreground.
     flags = {
         "multi": case == "multi_step",
-        "compareFares": case == "compare_fares",
+        "compareFares": case in {"compare_fares", "fare_retry"},
+        "loadingFares": case == "fare_retry",
         "missingPickup": case == "missing_pickup",
         "unknown": case == "uncertain",
     }
@@ -301,7 +303,7 @@ async def exercise(ws, case):
             shell("settings", "put", "secure", "location_mode", old_mode)
     else:
         search = {"address": "Blue Peacock Library"}
-        if case == "compare_fares":
+        if case in {"compare_fares", "fare_retry"}:
             await user("लाइब्रेरी के लिए बाइक और सेडान का किराया कितना है?")
             search["fare_only"] = True
         else:
@@ -330,6 +332,15 @@ async def exercise(ws, case):
     quote = await tool(
         "confirm_destination", {"number": 2, "ticket": options["ticket"]}, "pick"
     )
+    if case == "fare_retry":
+        assert not quote["ok"] and counts() == 0, quote
+        shell("am", "broadcast", "-a", FIX + ".CHANGE", "-p", FIX, "--ez", "faresReady", "true")
+        await spoken_question()
+        await user("Read the fares again")
+        fresh = await tool("list_ride_fares", {}, "retry-prices")
+        assert fresh["fares"]["Uber Moto"] == "₹74" and fresh["fares"]["Go Sedan"] == "₹280", fresh
+        assert counts() == 0
+        return received
     if case == "compare_fares":
         assert quote["state"] == "choose_vehicle", quote
         assert quote["fares"] == {"Auto": "₹125", "Uber Go": "₹210", "Premier": "₹310",
