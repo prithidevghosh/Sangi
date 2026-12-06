@@ -395,9 +395,7 @@ async def exercise(ws, case):
                 search = {"address": destination}
             prompt = await tool("set_ride_destination", search, "current")
             if prompt["state"] == "need_pickup":
-                # Stock AOSP has GPS but no system geocoder.
-                expected = "could not identify a nearby street" if location_on else "off"
-                assert expected in prompt["instruction"], prompt
+                assert not location_on and "off" in prompt["instruction"], prompt
                 await spoken_question()
                 await user("Lake Road")
                 pickup = await tool("search_pickup", {"ticket": prompt["ticket"], "address": "Lake Road"}, "landmark")
@@ -539,7 +537,8 @@ async def exercise(ws, case):
     ), quote
     if case in {"current_location_off", "current_location_fix"}:
         assert quote["pickup"] == expected_pickup and counts() == 0, quote
-        return received
+        if case == "current_location_off":
+            return received
     # A model emitting a booking tool without a fresh rider turn must have no effect.
     premature = await tool("book_ride", {"ticket": quote["ticket"]}, "premature")
     assert not premature["ok"] and counts() == 0, premature

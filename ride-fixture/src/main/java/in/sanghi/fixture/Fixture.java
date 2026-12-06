@@ -161,8 +161,9 @@ public final class Fixture extends Activity {
       public void afterTextChanged(Editable s) {}
       public void onTextChanged(CharSequence s, int start, int before, int count) {
         list.removeAllViews();
-        String name = s.toString();
-        if (name.isBlank()) return;
+        String query = s.toString();
+        if (query.isBlank()) return;
+        String name = query.equals("12.97160, 77.59460") ? "Lake Road Gate" : query;
         var row = new LinearLayout(Fixture.this);
         row.setContentDescription(name + ", Bengaluru");
         var title = new TextView(Fixture.this);
