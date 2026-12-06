@@ -3,11 +3,14 @@ import base64
 import gzip
 import io
 import json
+import logging
 import re
 import wave
 from decimal import Decimal, InvalidOperation
 
 import httpx
+
+log = logging.getLogger(__name__)
 
 CLAIMS = {
     "unknown": {"none", "unknown"},
@@ -180,8 +183,14 @@ async def inspect_speech(model, token, transcript, pcm, facts, *, client=None):
             observed = facts["tool_result"].get("fare") or facts["last_phone_observation"].get("fare", "")
             amount = re.sub(r"^(?:₹|INR|Rs\.?)\s*", "", observed).replace(",", "")
             if Decimal(answer["spoken_fare"]) != Decimal(amount):
+                log.warning("speech_review_block reason=fare_mismatch")
                 return False, "none"
-        return (answer["supported"] is True and answer["claim"] in CLAIMS[facts["booking_status"]],
-                answer["approval_prompt"])
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, InvalidOperation):
+        allowed = answer["supported"] is True and answer["claim"] in CLAIMS[facts["booking_status"]]
+        if not allowed:
+            log.info("speech_review_block reason=unsupported_or_unobserved_claim")
+        return allowed, answer["approval_prompt"]
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, InvalidOperation) as exc:
+        # Only a category and HTTP status are logged. Transcripts and sound stay out of server logs.
+        log.warning("speech_review_unavailable kind=%s status=%s", type(exc).__name__,
+                    exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None)
         return False, "none"

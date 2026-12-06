@@ -478,6 +478,17 @@ class Ride:
             if self.state == "final_pickup":
                 return {**self.final_pickup_prompt(), "ok": False,
                         "message": "Read the pickup question again and wait for a fresh answer."}
+            if not self.armed and self.state == "review" and self.quote:
+                self.reply = ""
+                return {"ok": False, "state": "review", "ticket": self.ticket, **self.quote,
+                        "instruction": "The previous quote was not heard in full. Read the pickup, drop, "
+                                       "vehicle and exact fare now. Ask for a fresh yes. Wait for the rider."}
+            if not self.armed and self.state == "choose_vehicle" and self.fares:
+                self.reply = ""
+                return {"ok": False, "state": self.state, "ticket": self.ticket, "fares": self.fares,
+                        "pickup": self.confirmed_pickup, "destination": self.trip_destination,
+                        "instruction": "Read the visible fares and ask which vehicle the rider wants. "
+                                       "Wait for the rider to speak before using another tool."}
             return error("Wait for a fresh answer after reading the details aloud.")
         heard = normalize(self.reply)
         if heard in {

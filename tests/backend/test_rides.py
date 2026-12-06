@@ -542,3 +542,13 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse(result["ok"])
         self.assertNotEqual(self.ride.state, "review")
+
+    async def test_unheard_review_repeats_the_actual_price_without_submitting(self):
+        self.ride.reply = "yes"
+        result = await self.ride.handle("book_ride", {"ticket": self.ticket})
+        self.assertFalse(result["ok"])
+        self.assertEqual((result["ticket"], result["fare"], result["pickup"]), (self.ticket, "₹100", "P"))
+        self.assertFalse(self.ride.armed)
+        self.assertFalse(self.ride.reply)
+        self.assertFalse(self.store.pending("alice"))
+        self.assertEqual(self.actions, [])
