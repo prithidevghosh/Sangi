@@ -322,8 +322,9 @@ class Ride:
 
     def review_instruction(self):
         if self.confirmed_pickup and self.trip_destination == self.quote.get("destination"):
-            return ("Pickup and drop were already confirmed. Ask one short question now: shall I book "
-                    "the quoted vehicle for the exact fare including paise? Wait for a fresh answer.")
+            return ("Pickup and drop were already confirmed. Start with the vehicle name as its own short "
+                    "phrase, then give the exact rupees and paise and ask one short question: book it? "
+                    "Wait for a fresh answer.")
         return ("Give the short pickup and drop, then ask whether to book this vehicle at the exact "
                 "fare including paise. Wait for a fresh answer.")
 

@@ -153,6 +153,8 @@ any request sent or waiting for driver as requested. A booked or confirmed ride,
 acceptance, dispatch, or driver on the way is assigned. Reject any assignment unless the
 observed Uber state is driver_assigned. Reject fabricated actions, codes, booking IDs, and
 details absent from the observation. Name, vehicle, plate and ETA may only be read as observed.
+Hindi “उबर ड्राइवर ढूँढ रहा है” means Uber is searching: classify requested.
+Compare every spoken plate digit in order, accepting translations and group pauses. Reject a changed digit.
 For an accurate receipt use supported true and its actual claim. No payment question can be
 authorized: approval_prompt none, spoken_fare empty."""
 
