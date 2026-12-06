@@ -108,7 +108,7 @@ class Routines:
                 source = await command("youtube", {"action": "routine_source", "shared": args.get("shared") is True})
                 ref = source.get("source")
                 if source.get("ok") is not True or not isinstance(ref, str):
-                    return {"ok": False, "message": "Open the video's YouTube watch page, or share its channel link to Teach Sangi a channel, then tell me the phrase."}
+                    return {"ok": False, "message": "Open the video's YouTube watch page, or share its channel link to Open with Sangi, then tell me the phrase."}
                 channel = await channel_id(ref, client)
                 name, _ = await uploads(channel, client)
                 if not name:

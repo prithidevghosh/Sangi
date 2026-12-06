@@ -37,6 +37,7 @@ public final class CheckMessage extends Activity {
     {"unclear", "I’m unsure"}
   };
   private Set<String> detected;
+  private String sharedChannel = "";
   private JSONArray policy;
   private boolean manuallyReported;
   private TextToSpeech reader;
@@ -50,18 +51,25 @@ public final class CheckMessage extends Activity {
     getWindow().setNavigationBarColor(PAPER);
     Intent input = getIntent();
     try {
-      if (saved != null && saved.getStringArrayList("signals") != null) {
+      if (saved != null && saved.containsKey("channel")) {
+        sharedChannel = saved.getString("channel", "");
+      } else if (saved != null && saved.getStringArrayList("signals") != null) {
         detected = new LinkedHashSet<>(saved.getStringArrayList("signals"));
         manuallyReported = saved.getBoolean("reported");
       } else {
         CharSequence selected = Intent.ACTION_SEND.equals(input.getAction()) && "text/plain".equals(input.getType())
             ? input.getCharSequenceExtra(Intent.EXTRA_TEXT) : null;
-        detected = MessageSignals.inspect(selected);
+        sharedChannel = TeachChannel.source(selected);
+        if (sharedChannel.isEmpty()) detected = MessageSignals.inspect(selected);
       }
     } catch (android.os.BadParcelableException | ClassCastException e) {
       detected = java.util.Collections.singleton("unclear");
     }
     setIntent(new Intent());
+    if (!sharedChannel.isEmpty()) {
+      TeachChannel.confirm(this, sharedChannel);
+      return;
+    }
     try (var stream = getAssets().open("message_policy.json"); var data = new ByteArrayOutputStream()) {
       byte[] buffer = new byte[4096];
       for (int n; (n = stream.read(buffer)) != -1;) data.write(buffer, 0, n);
@@ -74,6 +82,10 @@ public final class CheckMessage extends Activity {
 
   @Override protected void onSaveInstanceState(Bundle state) {
     super.onSaveInstanceState(state);
+    if (!sharedChannel.isEmpty()) {
+      state.putString("channel", sharedChannel);
+      return;
+    }
     state.putStringArrayList("signals", new java.util.ArrayList<>(detected));
     state.putBoolean("reported", manuallyReported);
   }

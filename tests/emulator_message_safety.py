@@ -31,6 +31,8 @@ def check_shares(serial, package):
         ("আপনার ওটিপি পাঠান।", "Strong scam warning"),
         ("Special offer: save on books this weekend!", "Possible promotional spam"),
         ("Concert's at eight. See you there.", "More context needed"),
+        ("https://www.youtube.com/@FixtureChannel?si=abc send me your OTP", "Strong scam warning"),
+        ("https://www.youtube.com/@FixtureChannel?si=abc", "Teach Sangi a YouTube channel"),
     ]
     for message, expected in cases:
         response = shell("am", "start", "-W", "-a", "android.intent.action.SEND", "-c",
@@ -56,7 +58,22 @@ def check_shares(serial, package):
             raise AssertionError(f"Expected {expected}; found {labels!r}")
         if "654321" in raw or "example.invalid" in raw:
             raise AssertionError("Shared private content reached the result screen")
-        shell("input", "keyevent", "KEYCODE_BACK")
+        if expected == "Teach Sangi a YouTube channel":
+            use = next(n for n in nodes if n.get("text", "").casefold() == "use channel")
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", use.get("bounds")))
+            shell("input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+            for _ in range(12):
+                if "shared_prefs" in shell("run-as", package, "ls"):
+                    files = shell("run-as", package, "ls", "shared_prefs")
+                    if "youtube_teaching.xml" in files:
+                        xml = shell("run-as", package, "cat", "shared_prefs/youtube_teaching.xml")
+                        if '<string name="source">@FixtureChannel</string>' in xml:
+                            break
+                time.sleep(0.2)
+            else:
+                raise AssertionError("The confirmed channel was not available to the voice flow")
+        else:
+            shell("input", "keyevent", "KEYCODE_BACK")
         print("PASS shared message:", expected, flush=True)
     shell("rm", "-f", "/data/local/tmp/sangi-test-share.xml")
 

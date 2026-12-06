@@ -1,6 +1,6 @@
 # Checking a suspicious message
 
-In a messaging app that offers Android text sharing, select the message, tap **Share**, then **Check message with Sangi**. Sangi immediately shows its strongest warning sign and one next step. Tap **Hear this advice** to hear those fixed explanations through an installed offline English voice. TalkBack users can swipe between the result, reason and next step. If the wording is unfamiliar, tap **Choose what they asked for**. You can also tell Sangi “Someone asked me to read out my login code. Is this suspicious?” Keep the code itself private.
+In a messaging app that offers Android text sharing, select the message, tap **Share**, then **Open with Sangi**. Sangi immediately shows its strongest warning sign and one next step. Tap **Hear this advice** to hear those fixed explanations through an installed offline English voice. TalkBack users can swipe between the result, reason and next step. If the wording is unfamiliar, tap **Choose what they asked for**. You can also tell Sangi “Someone asked me to read out my login code. Is this suspicious?” Keep the code itself private.
 
 ## Which warning signs matter?
 
