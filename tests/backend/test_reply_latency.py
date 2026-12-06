@@ -28,17 +28,24 @@ class ReplyLatencyTest(unittest.IsolatedAsyncioTestCase):
     async def test_other_languages_can_stream_after_conversation_intent(self):
         self.session.ride.reply = "Explícame el arco iris"
         self.assertTrue((await self.session.begin_reply({"kind": "chat", "language": "es"}))["ok"])
+        await self.stream({"turnComplete": True})  # tool bookkeeping may end before the spoken reply
         await self.stream({"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "AAA="}}]}})
         self.assertEqual(len(self.frames()), 1)
 
     async def test_past_action_or_sensitive_status_cannot_enable_chat(self):
         self.session.ride.reply = "Is the booking pending?"
-        self.assertFalse((await self.session.begin_reply({"kind": "chat"}))["ok"])
+        await self.session.begin_reply({"kind": "chat"})
+        self.assertFalse(self.session.chat_stream)
         self.session.action_context = True
         await self.stream({"inputTranscription": {"text": "hello"}},
                           {"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "AAA="}}]}})
         self.assertFalse(self.frames())
         self.assertTrue(self.session.audio_buffer)
+
+    def test_greeting_with_misheard_name_is_still_a_whole_greeting(self):
+        from backend.reply_mode import is_greeting
+        self.assertTrue(is_greeting("संगीत कैसी हो?"))
+        self.assertFalse(is_greeting("संगी कैसी हो? मेरी राइड बुक करो।"))
 
     async def test_cached_question_plays_once_and_never_authorizes_booking(self):
         self.session.ride.reply = "राइड बुक कर दोगे?"

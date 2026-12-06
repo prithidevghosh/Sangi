@@ -12,8 +12,8 @@ from pathlib import Path
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 from .information import current_date, current_weather
-from .rides import Ride, error, normalize
-from .reply_mode import BEGIN_REPLY, GREETINGS, SENSITIVE
+from .rides import Ride, error
+from .reply_mode import BEGIN_REPLY, SENSITIVE, is_greeting
 from .speech_guard import Evidence, inspect_speech
 from .youtube import YOUTUBE_DECLARATION, youtube
 from .message_safety import MESSAGE_TOOL, assess_spoken_message
@@ -73,6 +73,7 @@ class VoiceSession:
         self.action_context = False
         self.chat_stream = self.local_question = self.direct_audio = False
         self.last_input_at = 0.0
+        self.input_received = asyncio.Event()
         self.pending = {}
         self.completed = {}
         self.worker = None
@@ -140,8 +141,10 @@ class VoiceSession:
 
     async def begin_reply(self, args):
         heard = self.ride.reply.strip()
-        if not self.idle_for_chat() or not heard:
-            return error("Use the latest verified result or ask a clarifying question.")
+        if not self.idle_for_chat():
+            return {"ok": True, "instruction": "Speak from the latest verified result, or ask for clarification. No further routing call is needed."}
+        if not heard:
+            return error("Wait for the person to speak.")
         kind = args.get("kind")
         if kind == "chat" and not SENSITIVE.search(heard):
             self.chat_stream = True
@@ -169,6 +172,13 @@ class VoiceSession:
         ident, name = fc["id"], fc["name"]
         try:
             args = fc.get("args", {})
+            if name in {"begin_reply", "youtube"} and not self.ride.reply.strip():
+                # Live can deliver the tool call ahead of its own input transcript.
+                self.input_received.clear()
+                try:
+                    await asyncio.wait_for(self.input_received.wait(), 0.65)
+                except TimeoutError:
+                    pass
             await self.trace("tool_call", tool=name, callId=ident, state=self.ride.state,
                              armed=self.ride.armed, heardReply=bool(self.ride.reply.strip()), args={} if self.safety_turn or name in SAFETY_TOOLS else trace_fields(args))
             if name == "begin_reply":
@@ -443,6 +453,7 @@ class VoiceSession:
             # Only audible, checked output can arm a paid-action ticket.
             self.ride.listen({k: content[k] for k in ("inputTranscription", "interrupted") if k in content})
             if rider:
+                self.input_received.set()
                 self.last_input_at = time.monotonic()
                 self.chat_stream = self.local_question = self.direct_audio = False
                 self.last_rider_words = (self.last_rider_words + rider)[-180:]
@@ -464,7 +475,7 @@ class VoiceSession:
             elif any(fc.get("name") != "begin_reply" for fc in calls):
                 self.action_context = True
                 self.chat_stream = False
-            elif self.idle_for_chat() and normalize(self.ride.reply) in GREETINGS:
+            elif self.idle_for_chat() and is_greeting(self.ride.reply):
                 self.chat_stream = True
 
             self.output_words += content.get("outputTranscription", {}).get("text", "")
@@ -494,7 +505,7 @@ class VoiceSession:
                     await self.trace("turn_complete", state=self.ride.state)
                     self.ride.reply = ""
                     self.speech_complete.set()
-                self.direct_audio = self.chat_stream = False
+                    self.direct_audio = self.chat_stream = False
                 self.output_words = ""
             cancelled = msg.get("toolCallCancellation", {}).get("ids", [])
             for ident in cancelled:

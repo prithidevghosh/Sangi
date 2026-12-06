@@ -26,3 +26,12 @@ BEGIN_REPLY = {
         "language": {"type": "STRING", "description": "ISO language code of the rider's spoken language."}},
         "required": ["kind", "language"]},
 }
+
+def is_greeting(text):
+    phrase = normalize(text)
+    if phrase in GREETINGS:
+        return True
+    # Speech recognition may hear a different name before "how are you".
+    # Match the whole greeting so an appended request cannot enter chat mode.
+    return not SENSITIVE.search(phrase) and bool(re.fullmatch(
+        r"(?:[^\W\d_]+|[\u0900-\u097f]+) (?:कैसी हो|कैसे हो|कैसी हैं|कैसे हैं|kaisi ho|kaise ho|how are you)", phrase))
