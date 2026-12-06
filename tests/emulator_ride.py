@@ -29,6 +29,7 @@ SCENARIOS = (
     "youtube_compact",
     "youtube_ad",
     "youtube_readonly",
+    "youtube_routine",
     "success",
     "youtube_to_uber",
     "ac_booking",
@@ -189,6 +190,7 @@ def prepare(case, first):
     # Every case models a fresh rider; the restart scenario within a case preserves both checkpoints.
     with sqlite3.connect(TEST_DB) as db:
         db.execute("DELETE FROM bookings")
+        db.execute("DELETE FROM youtube_routines")
         if case == "stale_checkpoint":
             db.execute("INSERT INTO bookings VALUES (?, ?)", ("emulator", "legacy-tap"))
     shell("settings", "put", "secure", "enabled_accessibility_services", ":")
@@ -311,6 +313,17 @@ async def exercise(ws, case):
             {"toolCall": {"functionCalls": [{"id": ident, "name": name, "args": args}]}}
         )
         return await response()
+
+    if case == "youtube_routine":
+        await user("Play music")
+        assert (await tool("youtube", {"action": "play", "query": "evening raag"}, "pick"))["state"] == "playing"
+        await user("Remember this channel as mera satsang")
+        saved = await tool("youtube", {"action": "teach_routine", "phrase": "mera satsang"}, "teach")
+        assert saved.get("state") == "routine_saved", saved
+        await user("Mera satsang lagao")
+        play = await tool("youtube", {"action": "play_routine", "phrase": "mera satsang"}, "recall")
+        assert (play.get("state"), play.get("title")) == ("playing", "Taught channel – second performance"), play
+        return received
 
     if case == "youtube_readonly":
         for screen, state in (("hidden_player_controls", "video_opened"), ("failed_player", "youtube_unverified")):

@@ -9,6 +9,7 @@ import re
 import time
 import uuid
 from pathlib import Path
+from copy import deepcopy
 from functools import partial
 import httpx
 from websockets.asyncio.client import connect
@@ -19,6 +20,7 @@ from .rides import Ride, error, normalize
 from .readback import first_phrase, opening_audio
 from .reply_mode import BEGIN_REPLY, QUESTIONS, SENSITIVE, generic_ride_language, is_greeting
 from .speech_guard import Evidence, inspect_speech
+from .youtube_routines import ROUTINE_ACTIONS, Routines, phrase_key
 from .youtube import PLAYBACK_RECEIPTS, YOUTUBE_DECLARATION, youtube
 from .message_safety import MESSAGE_TOOL, assess_spoken_message
 
@@ -70,6 +72,7 @@ class VoiceSession:
         self.phone, self.provider, self.token = phone, provider, token
         self.model = model
         self.ride = Ride(device, store, self.command)
+        self.routines = Routines(store, device)
         self.evidence = Evidence()
         self.inspect_speech = inspect_speech
         self.audio_buffer = bytearray()
@@ -126,7 +129,7 @@ class VoiceSession:
         if name != "quiet_media":
             self.evidence.dispatch(name)
         previous_media_state = self.media_may_be_playing
-        if name == "youtube" and args.get("action") in {"play", "choose", "resume", "next", "previous"}:
+        if name == "youtube" and args.get("action") in {"play", "choose", "resume", "next", "previous", "open_upload"}:
             self.media_may_be_playing = True
             self.media_review_epoch = ""
         if self.media_may_be_playing and name in {"prepare_new_ride", "open_ride_app", "search",
@@ -219,6 +222,8 @@ class VoiceSession:
                     pass
             await self.trace("tool_call", tool=name, callId=ident, state=self.ride.state,
                              armed=self.ride.armed, heardReply=bool(self.ride.reply.strip()), args={} if self.safety_turn or name in SAFETY_TOOLS else trace_fields(args))
+            if name != "begin_reply" and not (name == "youtube" and args.get("action") == "accept_latest"):
+                self.routines.offer = None
             if name == "begin_reply":
                 reply = await self.begin_reply(args)
             elif self.safety_turn and name not in SAFETY_TOOLS and name != "stop_task":
@@ -240,7 +245,16 @@ class VoiceSession:
                     input_at = self.last_input_at
                     self.pending_video_id = ident
                     try:
-                        reply = await youtube(args, self.command)
+                        action = args.get("action")
+                        if action == "play" and phrase_key(args.get("query")) in self.routines.saved:
+                            args = {**args, "action": "play_routine", "phrase": args["query"]}
+                        if args.get("action") in ROUTINE_ACTIONS:
+                            if "saved_phrase" in args:
+                                args = {**args, "phrase": args["saved_phrase"]}
+                            async with httpx.AsyncClient(timeout=8) as client:
+                                reply = await self.routines.run(args, self.command, client, input_at)
+                        else:
+                            reply = await youtube(args, self.command)
                         if input_at == self.last_input_at and await self.speak_playback(args, reply):
                             reply["spoken"] = True
                             reply["instruction"] = "The playback confirmation was spoken. Wait silently for the next request."
@@ -927,9 +941,15 @@ class VoiceSession:
             max_size=4_000_000,
         ) as self.google:
             self.inspect_speech = partial(self.inspect_speech, client=reviewer)
-            await self.google.send(
-                json.dumps({"setup": {**SETUP["setup"], "model": self.model}})
-            )
+            setup = deepcopy(SETUP["setup"])
+            if self.ride.store is not None:
+                await self.routines.load()
+            if self.routines.saved:
+                youtube_tool = next(tool for tool in setup["tools"][0]["functionDeclarations"] if tool["name"] == "youtube")
+                youtube_tool["parameters"]["properties"]["saved_phrase"] = {
+                    "type": "STRING", "enum": [r["phrase"] for r in self.routines.saved.values()],
+                    "description": "When a user invokes one of these saved personal phrases, use play_routine with its exact saved_phrase."}
+            await self.google.send(json.dumps({"setup": {**setup, "model": self.model}}))
             pumps = [
                 asyncio.create_task(self.from_phone()),
                 asyncio.create_task(self.from_google()),

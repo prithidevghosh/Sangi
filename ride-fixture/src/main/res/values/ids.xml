@@ -25,4 +25,5 @@
   <item type="id" name="player_video_title_view"/>
   <item type="id" name="time_bar_current_time"/>
   <item type="id" name="player_error_view"/>
+  <item type="id" name="player_channel_handle"/>
 </resources>

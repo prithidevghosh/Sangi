@@ -9,6 +9,14 @@
     <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
     <package android:name="com.google.android.youtube"/><package android:name="com.ubercab"/></queries>
   <application>
+    <activity android:name="in.sanghi.ride.TeachChannel" android:exported="true"
+        android:excludeFromRecents="true" android:label="Teach Sangi a channel" android:theme="@style/Sanghi">
+      <intent-filter>
+        <action android:name="android.intent.action.SEND"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:mimeType="text/plain"/>
+      </intent-filter>
+    </activity>
     <activity android:name="in.sanghi.ride.CheckMessage" android:exported="true"
         android:excludeFromRecents="true" android:noHistory="true" android:label="Check message with Sangi" android:theme="@style/Sanghi">
       <intent-filter>
