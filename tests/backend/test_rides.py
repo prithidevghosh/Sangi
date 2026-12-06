@@ -74,6 +74,47 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["vehicle"], "Uber Moto")
 
+    async def test_spoken_pickup_resumes_destination_and_checks_pickup_at_fare(self):
+        actions = []
+        address = "Station · East gate"
+        drop = "Museum · Park Road"
+
+        async def device(command, args):
+            actions.append(command)
+            if command == "search":
+                return {"ok": True, "pickupRequired": True}
+            if command == "search_pickup":
+                self.assertEqual(args["address"], "station")
+                return {"ok": True, "options": [address]}
+            if command == "select_pickup":
+                self.assertEqual(args, {"pickup": address, "options": [address]})
+                return {"ok": True}
+            if command == "resume_destination":
+                self.assertEqual(args["address"], "museum")
+                return {"ok": True, "options": [drop]}
+            if command == "select":
+                return {"ok": True, "products": ["Bike"]}
+            self.assertEqual(command, "quote")
+            return {"ok": True, **args, "fare": "₹85", "pickup": "Another station"}
+
+        self.ride.execute = device
+        self.ride.reply = "get a bike to the museum"
+        current = await self.ride.handle("search_destination", {"address": "museum", "vehicle": "Bike"})
+        for state, name, args in [
+            ("need_pickup", "search_pickup", {"address": "station"}),
+            ("choose_pickup", "confirm_pickup", {"number": 1}),
+            ("choose_destination", "confirm_destination", {"number": 1}),
+        ]:
+            self.assertEqual(current["state"], state)
+            before = actions.copy()
+            params = {"ticket": current["ticket"], **args}
+            self.assertFalse((await self.ride.handle(name, params))["ok"])
+            self.assertEqual(actions, before)
+            self.ride.reply, self.ride.armed = "my choice", True
+            current = await self.ride.handle(name, params)
+        self.assertFalse(current["ok"])
+        self.assertEqual(actions, ["search", "search_pickup", "select_pickup", "resume_destination", "select", "quote"])
+
     async def test_phone_cannot_substitute_another_destination_at_review(self):
         async def observe(action, args):
             if action == "select":

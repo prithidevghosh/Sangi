@@ -53,6 +53,7 @@ class Ride:
         self.ticket = self.reply = self.challenge = ""
         self.prompt_audio = self.armed = False
         self.options = []
+        self.destination_query = self.confirmed_pickup = ""
         self.vehicle = ""
         self.quote = {}
         self.expires = 0
@@ -82,6 +83,27 @@ class Ride:
         self.expires = time.monotonic() + 90
         return {"ok": True, "state": state, "ticket": self.ticket}
 
+    def choices(self, result, kind):
+        if not result.get("ok"):
+            return result
+        if not labels(result.get("options"), 4):
+            return error("Uber did not show a clear list of addresses.")
+        self.options = result["options"]
+        return {
+            **self.ask("choose_" + kind),
+            "options": self.options,
+            "instruction": f"Read the {kind} matches briefly, keeping distinguishing details. Ask which one and wait.",
+        }
+
+    async def search_drop(self, command):
+        result = await self.execute(command, {"address": self.destination_query})
+        if result.get("ok") and result.get("pickupRequired"):
+            return {
+                **self.ask("need_pickup"),
+                "instruction": "Ask where to pick the rider up. Wait for the spoken address, then call search_pickup.",
+            }
+        return self.choices(result, "destination")
+
     async def handle(self, name, args):
         if name == "ride_status":
             return await self.execute("status", {})
@@ -100,18 +122,12 @@ class Ride:
                 return error("Ask for a more specific address.")
             self.reset()
             self.vehicle = str(args.get("vehicle", "")).strip()
-            result = await self.execute("search", {"address": address.strip()})
-            if not result.get("ok"):
-                return result
-            if not labels(result.get("options"), 4):
-                return error("Uber did not show a clear list of addresses.")
-            self.options = result["options"]
-            return {
-                **self.ask("choose_destination"),
-                "options": self.options,
-                "instruction": "Read the exact options and ask which address the rider means.",
-            }
+            self.destination_query = address.strip()
+            self.confirmed_pickup = ""
+            return await self.search_drop("search")
         expected = {
+            "search_pickup": "need_pickup",
+            "confirm_pickup": "choose_pickup",
             "confirm_destination": "choose_destination",
             "book_ride": "review",
         }.get(name)
@@ -144,12 +160,24 @@ class Ride:
             return error("The rider declined. Stop the request.")
         self.reply = ""
         self.armed = False
-        if name == "confirm_destination":
+        if name == "search_pickup":
+            address = args.get("address")
+            if not isinstance(address, str) or not 2 <= len(address.strip()) <= 220:
+                return error("Ask for a more specific pickup.")
+            result = await self.execute("search_pickup", {"address": address.strip()})
+            return self.choices(result, "pickup")
+        if name in {"confirm_pickup", "confirm_destination"}:
             index = args.get("number")
             if type(index) is not int or not 1 <= index <= len(self.options):
                 return error("Ask the rider to identify a listed address.")
             chosen = self.options[index - 1]
             self.reset()
+            if name == "confirm_pickup":
+                result = await self.execute("select_pickup", {"pickup": chosen, "options": self.options})
+                if not result.get("ok"):
+                    return result
+                self.confirmed_pickup = chosen
+                return await self.search_drop("resume_destination")
             seen = await self.execute(
                 "select", {"destination": chosen, "options": self.options}
             )
@@ -179,6 +207,9 @@ class Ride:
                 or seen.get("destination") != chosen
                 or not isinstance(seen.get("pickup"), str)
                 or not seen["pickup"].strip()
+                or (self.confirmed_pickup and normalize(seen["pickup"]) not in {
+                    normalize(self.confirmed_pickup), normalize(self.confirmed_pickup.split(" · ")[0])
+                })
                 or not valid_fare(seen.get("fare"))
             ):
                 return error(
