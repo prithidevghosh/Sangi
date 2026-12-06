@@ -104,7 +104,7 @@ class Ride:
     def __init__(self, device, store, execute):
         self.device, self.store, self.execute = device, store, execute
         self.state = "idle"
-        self.ticket = self.reply = self.challenge = ""
+        self.ticket = self.reply = ""
         self.prompt_audio = self.armed = False
         self.options = []
         self.pickup_question = {}
@@ -136,7 +136,7 @@ class Ride:
             self.prompt_audio = False
 
     def reset(self):
-        self.ticket = self.reply = self.challenge = ""
+        self.ticket = self.reply = ""
         self.armed = self.prompt_audio = False
         self.state = "idle"
 
@@ -329,7 +329,7 @@ class Ride:
         starting = name in {"start_current_pickup", "set_ride_destination", "search_destination"}
         reports_no_ride = args.get("previous_ride_inactive") is True and bool(self.reply.strip())
         if self.state == "final_pickup" and starting and reports_no_ride:
-            self.ticket = self.challenge = ""
+            self.ticket = ""
             self.state = "idle"
             self.armed = self.prompt_audio = False
         if self.state == "final_pickup" and name != "stop_task":
@@ -355,7 +355,13 @@ class Ride:
                 if time.monotonic() >= self.expires:
                     return self.need_pickup(self.pickup_question["instruction"], self.pickup_question.get("question_to_ask"))
                 return self.pickup_question
-            return await self.execute("status", {})
+            seen = await self.execute("status", {})
+            if (self.state == "review" and seen.get("ok") is True
+                    and str(seen.get("state", "")).lower() == "review"):
+                return {**self.ask("review"), **self.quote, "booking_status": "not_requested",
+                        "message": "Uber is showing the quote. I haven’t requested this ride.",
+                        "instruction": "Read this quote and ask whether to book it."}
+            return seen
         if name == "stop_task":
             self.reset()
             return await self.execute("stop", {})
@@ -549,16 +555,15 @@ class Ride:
                 return menu
             return error("I could not verify the requested vehicle on this Uber screen.", available=offers)
         approvals = YES | PICKUP_YES if name == "confirm_pickup_spot" else YES
-        if heard not in approvals and not (
-            self.challenge
-            and heard.isdecimal()
-            and int(heard) == self.challenge
-            and len(heard) == 2
-        ):
-            self.challenge = 10 + secrets.randbelow(90)
-            return error(
-                f"If the rider declined or corrected anything, stop. Otherwise ask for a fresh yes or this confirmation number in their language: {self.challenge}."
-            )
+        auto_request = (name == "book_ride" and match_product("auto", [self.quote["vehicle"]])
+                        and re.fullmatch(r"(?:अरे )?(?:बुक (?:कीजिए|कर दो) (?:ऑटो|auto)|(?:ऑटो|auto) बुक (?:कीजिए|कर दो))(?: भाई)?", heard))
+        if heard not in approvals and not auto_request:
+            if name == "confirm_pickup_spot":
+                return {**self.final_pickup_prompt(), "ok": False,
+                        "message": "Uber still needs your pickup confirmation."}
+            return {**self.ask("review"), **self.quote, "ok": False, "booking_status": "not_requested",
+                    "message": "I haven’t requested this ride.",
+                    "instruction": "Read the reviewed vehicle and fare and ask whether to book it. Wait for a fresh yes."}
         if name == "confirm_pickup_spot":
             self.reset()
             # The first tap already holds the booking reservation. Never issue submit again.

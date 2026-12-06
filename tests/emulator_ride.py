@@ -43,7 +43,7 @@ SCENARIOS = (
     "pickup_pin_change",
     "pickup_pin_decline",
     "unsupported_ui",
-    "spoken_code",
+    "numeric_reply",
 )
 QUIET_AUDIO = base64.b64encode(b"\0" * 1920).decode()
 
@@ -472,13 +472,13 @@ async def exercise(ws, case):
             "am", "broadcast", "-a", FIX + ".CHANGE", "-p", FIX, "--ei", "price", "220"
         )
         await asyncio.sleep(0.35)
-    if case == "spoken_code":
-        await user("I would like to confirm this booking")
-        gate = await tool("book_ride", {"ticket": quote["ticket"]}, "ask-for-code")
-        assert not gate["ok"] and counts() == 0, gate
-        code = re.search(r"language: ([0-9]{2})", gate["message"])[1]
+    if case == "numeric_reply":
+        await user("২০")
+        gate = await tool("book_ride", {"ticket": quote["ticket"]}, "reject-number")
+        assert not gate["ok"] and gate["booking_status"] == "not_requested" and counts() == 0, gate
+        quote = gate
         await spoken_question()
-        await user(code.translate(str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")))
+        await user("हां, कर दीजिए।")
     else:
         await user("हाँ")
     result = await tool("book_ride", {"ticket": quote["ticket"]}, "booking")

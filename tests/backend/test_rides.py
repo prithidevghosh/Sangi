@@ -72,6 +72,23 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.ride.handle("book_ride", {"ticket": review["ticket"]}))["state"], "searching_driver")
         self.assertEqual(self.actions, ["quote", "submit"])
 
+    async def test_auto_approval_requires_a_fresh_unambiguous_reply(self):
+        from unittest.mock import AsyncMock
+        self.ride.execute = AsyncMock(return_value={"ok": True, "state": "searching_driver"})
+        for reply in ("20", "২০", "yes but change the fare", "अरे बुक कीजिए ऑटो भाई"):
+            self.ride.reply, self.ride.armed = reply, True
+            result = await self.ride.handle("book_ride", {"ticket": self.ride.ticket})
+            self.assertEqual(result["booking_status"], "not_requested")
+            self.assertFalse(self.ride.armed)
+        self.ride.execute.assert_not_awaited()
+        self.ride.quote["vehicle"] = "Auto"
+        for reply in ("अरे, बुक कीजिए ऑटो भाई।", "हां, कर दीजिए।"):
+            ticket = self.ride.ask("review")["ticket"]
+            self.ride.reply, self.ride.armed = reply, True
+            self.assertEqual((await self.ride.handle("book_ride", {"ticket": ticket}))["state"], "searching_driver")
+            self.assertTrue(self.store.release("alice", ticket))
+        self.assertEqual(self.ride.execute.await_count, 2)
+
     async def test_final_pickup_requires_an_independent_answer_for_the_visible_pin(self):
         async def execute(action, args):
             self.actions.append(action)
