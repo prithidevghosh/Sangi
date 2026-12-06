@@ -1,0 +1,139 @@
+package in.sanghi.ride;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
+import android.view.WindowManager;
+import android.widget.*;
+import org.json.*;
+
+/** Only the selection service can launch this screen. Nothing from a chat is saved in instance state. */
+public final class WhatsAppAssessment extends Activity {
+  private String selected;
+  private LinearLayout page;
+  private TextToSpeech speech;
+  private boolean ready;
+  private boolean active;
+  private String pendingSpeech;
+
+  @Override public void onCreate(Bundle state) {
+    super.onCreate(state);
+    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    selected = getIntent().getStringExtra("selected");
+    setIntent(new Intent());
+    if (selected == null || selected.isBlank() || selected.length() > 12000) { finish(); return; }
+    speech = new TextToSpeech(this, code -> {
+      if (isDestroyed() || code != TextToSpeech.SUCCESS || speech == null || speech.getVoices() == null) return;
+      for (var voice : speech.getVoices()) {
+        if ("en".equals(voice.getLocale().getLanguage()) && !voice.isNetworkConnectionRequired()
+            && !voice.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) {
+          ready = speech.setVoice(voice) == TextToSpeech.SUCCESS;
+          break;
+        }
+      }
+      if (pendingSpeech != null) speak(pendingSpeech);
+    });
+    screen();
+    label("Check this WhatsApp message", 26);
+    String preview = redact(selected);
+    label("“" + preview.substring(0, Math.min(160, preview.length())) + (preview.length() > 160 ? "…”" : "”"), 20);
+    label("Check with Gemini sends this selected text with numbers and links masked. You can also check on this phone.", 18);
+    button("Check with Gemini", () -> assess(true));
+    button("Check on this phone", () -> assess(false));
+    button("Cancel", this::finish);
+  }
+
+  static String redact(String input) {
+    return input.replaceAll("(?i)(?:https?://|www\\.)\\S+", "[link]")
+        .replaceAll("[\\w.+-]+@[\\w.-]+", "[address]")
+        .replaceAll("\\p{Nd}(?:[ ()+.-]*\\p{Nd})*", "[number]");
+  }
+
+  private void assess(boolean online) {
+    var signals = MessageSignals.inspect(selected);
+    JSONObject local = null;
+    try (var stream = getAssets().open("message_policy.json");
+         var scanner = new java.util.Scanner(stream, "UTF-8").useDelimiter("\\A")) {
+      JSONArray rules = new JSONArray(scanner.next());
+      for (int i=0; i<rules.length(); i++) {
+        var row = rules.getJSONObject(i);
+        if (signals.contains(row.getString("signal"))) { local = row; break; }
+      }
+    } catch (Exception ignored) {}
+    if (local == null) local = RideFlow.json("title","Check unavailable","next","Verify independently using a number you know.");
+    final JSONObject offline = local;
+    if (!online) { result(offline, "Checked on this phone."); return; }
+    screen(); label("Checking the selected message…", 24);
+    button("Cancel", this::finish);
+    final JSONObject payload = RideFlow.json("text", redact(selected), "signals", new JSONArray(signals));
+    new Thread(() -> {
+      JSONObject reviewed = offline;
+      String source = "Gemini unavailable. Showing the on-device check.";
+      try {
+        JSONObject remote = Backend.request("POST", "/v1/safety/whatsapp-review", payload);
+        if (remote.has("title") && remote.has("reason") && remote.has("next")) {
+          reviewed = remote;
+          source = "gemini".equals(remote.optString("source")) ? "Reviewed with Gemini." : "Based on on-device warning signs.";
+        }
+      } catch (Exception ignored) {}
+      final JSONObject verified = reviewed;
+      final String credit = source;
+      runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) result(verified, credit); });
+    }, "sangi-whatsapp-review").start();
+  }
+
+  private void result(JSONObject row, String source) {
+    screen();
+    label(row.optString("title"), 28);
+    label(row.optString("reason"), 20);
+    String evidence = row.optString("evidence");
+    if (!evidence.isBlank() && redact(selected).contains(evidence)) label("In the message: “" + evidence + "”", 18);
+    label(row.optString("next"), 20);
+    label(source + " Sender identity is unverified.", 16);
+    String advice = row.optString("title") + ". " + row.optString("reason") + " " + row.optString("next");
+    button("Hear this advice", () -> speak(advice));
+    if (row.optBoolean("ask_contact", !"high_risk".equals(row.optString("level")))) {
+      String name = TrustedWhatsApp.prefs(this).getString("name", "");
+      String question = switch (row.optString("signal")) {
+        case "urgent_payment", "impersonation" -> "Did you send me a WhatsApp request asking me to do something for you?";
+        case "link" -> "Did you send me a link on WhatsApp?";
+        default -> "Did you send me the WhatsApp message I just received?";
+      };
+      button(name.isEmpty() ? "Ask someone I trust" : "Ask " + name, () ->
+          startActivity(TrustedContactActivity.intent(this, question)));
+    }
+    button("Done", this::finish);
+    speak(advice);
+  }
+
+  private void speak(String words) {
+    pendingSpeech = words;
+    var audio = getSystemService(android.media.AudioManager.class);
+    if (active && ready && audio.getMode() == android.media.AudioManager.MODE_NORMAL) {
+      speech.speak(words, TextToSpeech.QUEUE_FLUSH, null, "whatsapp-check");
+      pendingSpeech = null;
+    }
+  }
+
+  private void screen() {
+    var scroll = new ScrollView(this);
+    scroll.setBackgroundColor(Home.PAPER);
+    page = new LinearLayout(this);
+    page.setOrientation(LinearLayout.VERTICAL);
+    int p = Math.round(getResources().getDisplayMetrics().density * 22);
+    page.setPadding(p,p*2,p,p);
+    scroll.addView(page); setContentView(scroll);
+  }
+  private void label(String s, int size) {
+    var view = new TextView(this); view.setText(s); view.setTextSize(size);
+    view.setTextColor(Home.INK); page.addView(view);
+  }
+  private void button(String s, Runnable r) {
+    var b = new Button(this); b.setText(s); b.setAllCaps(false);
+    b.setOnClickListener(v -> r.run()); page.addView(b);
+  }
+  @Override protected void onResume() { super.onResume(); active = true; }
+  @Override protected void onPause() { active=false; pendingSpeech=null; if (speech!=null) speech.stop(); super.onPause(); }
+  @Override protected void onDestroy() { if(speech!=null) speech.shutdown(); super.onDestroy(); }
+}
