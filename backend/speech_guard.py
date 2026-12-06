@@ -153,15 +153,15 @@ genuine permission question can authorize a payment. If any assertion is unsuppo
 supported false."""
 
 
-async def request_review(client, url, headers, payload):
+async def request_review(client, url, headers, payload, fallback_url=None):
     # A transient transport failure has no verdict. Retry the same audio and
     # facts before asking Live to regenerate and speak the whole turn again.
     try:
-        response = await client.post(url, headers=headers, content=payload, timeout=4)
+        response = await client.post(url, headers=headers, content=payload, timeout=2.5 if fallback_url else 4)
     except (httpx.TimeoutException, httpx.NetworkError):
         response = None
     if response is None or response.status_code in (502, 503, 504):
-        response = await client.post(url, headers=headers, content=payload, timeout=6)
+        response = await client.post(fallback_url or url, headers=headers, content=payload, timeout=6)
     return response
 
 
@@ -174,8 +174,15 @@ async def inspect_speech(model, token, transcript, pcm, facts, *, client=None):
     path = re.fullmatch(r"projects/([a-zA-Z0-9.:-]+)/locations/[a-z0-9-]+/publishers/google/models/[a-z0-9.-]+", model)
     if not path:
         return False, "none"
-    url = ("https://aiplatform.googleapis.com/v1/projects/" + path[1] +
-           "/locations/global/publishers/google/models/gemini-3.1-flash-lite:generateContent")
+    models = "https://aiplatform.googleapis.com/v1/projects/" + path[1] + "/locations/global/publishers/google/models/"
+    url = models + "gemini-3.1-flash-lite:generateContent"
+    # Both reviewers receive the same WAV and evidence. Only a failure to return
+    # a verdict can use the alternate endpoint. A negative verdict is final.
+    fallback_url = None
+    if facts["last_tool"] in {"set_ride_destination", "search_destination", "search_pickup", "confirm_destination",
+                              "confirm_pickup", "list_ride_fares", "choose_ride_vehicle", "book_ride",
+                              "confirm_pickup_spot", "ride_status", "start_current_pickup"}:
+        fallback_url = models + "gemini-3.5-flash-lite:generateContent"
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wav:
         wav.setparams((1, 2, 24000, 0, "NONE", "not compressed"))
@@ -207,9 +214,9 @@ async def inspect_speech(model, token, transcript, pcm, facts, *, client=None):
         headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json", "Content-Encoding": "gzip"}
         if client is None:
             async with httpx.AsyncClient(timeout=8) as temporary:
-                response = await request_review(temporary, url, headers, payload)
+                response = await request_review(temporary, url, headers, payload, fallback_url)
         else:
-            response = await request_review(client, url, headers, payload)
+            response = await request_review(client, url, headers, payload, fallback_url)
         response.raise_for_status()
         answer = json.loads(response.json()["candidates"][0]["content"]["parts"][-1]["text"])
         if facts.get("opening_phrase_only") and (answer["claim"] != "none" or answer["approval_prompt"] != "none"):

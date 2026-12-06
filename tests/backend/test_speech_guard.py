@@ -166,3 +166,18 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         supplied = json.loads(body["contents"][0]["parts"][0]["text"])["facts"]
         self.assertEqual(supplied["tool_result"]["fare"], "₹165.42")
         self.assertNotIn("instruction", supplied["tool_result"])
+
+    async def test_ride_fallback_only_on_unavailability_and_rejects_false_assignment(self):
+        import httpx
+        self.session.evidence.observe("submit", {"ok": True, "state": "searching_driver"})
+        self.session.evidence.tool_result("book_ride", {"ok": True, "state": "searching_driver"})
+        facts = self.session.evidence.snapshot("idle")
+        with self.verdict("assigned") as post:
+            post.side_effect = [httpx.ReadTimeout("no verdict"), post.return_value]
+            self.assertFalse((await inspect_speech(self.session.model, "t", "A driver is on the way.", self.pcm, facts))[0])
+            self.assertEqual(post.await_count, 2)
+            self.assertIn("gemini-3.5-flash-lite", post.await_args.args[0])
+            self.assertEqual(post.await_args.kwargs["content"], post.await_args_list[0].kwargs["content"])
+        with self.verdict("assigned") as post:
+            self.assertFalse((await inspect_speech(self.session.model, "t", "A driver is on the way.", self.pcm, facts))[0])
+            post.assert_awaited_once()
