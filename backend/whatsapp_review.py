@@ -84,7 +84,7 @@ async def review(check, model, access_token):
     ):
         signal = "unclear"
     severity = {"high_risk": 4, "caution": 3, "inconclusive": 2, "possible_promotion": 1, "low_indicators": 0}
-    if local != "unclear" and severity[RULES[local]["level"]] >= severity[RULES[signal]["level"]]:
+    if local not in {"unclear", signal} and severity[RULES[local]["level"]] >= severity[RULES[signal]["level"]]:
         return fallback
     result = verdict(signal, "gemini")
     if signal not in {"ordinary", "unclear"}:

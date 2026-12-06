@@ -27,6 +27,11 @@ class WhatsAppReviewTest(unittest.IsolatedAsyncioTestCase):
                 r = await self.check(text, signals, chosen, evidence)
                 self.assertEqual((r["signal"], r["ask_contact"], r["sender_verified"]), (expected, ask, False))
 
+    async def test_matching_warning_shows_the_grounded_excerpt(self):
+        text = "Please forward the code immediately"
+        r = await self.check(text, ["requests_secret"], "requests_secret", "forward the code")
+        self.assertEqual((r["source"], r["evidence"]), ("gemini", "forward the code"))
+
     def test_route_requires_device_and_omits_validation_input(self):
         from fastapi import FastAPI, HTTPException
         from fastapi.testclient import TestClient

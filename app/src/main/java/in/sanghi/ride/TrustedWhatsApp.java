@@ -115,7 +115,8 @@ final class TrustedWhatsApp {
     if (service == null) return;
     var root = service.foregroundRoot(PACKAGE);
     // Once the share picker displays our exact draft, let the user take their time selecting a contact.
-    boolean choosing = root != null && body.equals(text(visible(root, "link_message_text_entry")));
+    boolean choosing = root != null && p.getString("phone", "").isEmpty()
+        && (visible(root, "contact_list") != null || body.equals(text(visible(root, "link_message_text_entry"))));
     if (state.equals("composing") && !choosing && (age < 0 || age > OPEN_TIMEOUT_MS)) {
       p.edit().putString("state", "draft_timeout").commit();
       return;
