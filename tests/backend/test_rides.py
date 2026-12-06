@@ -157,6 +157,35 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(self.store.release("alice", ticket))
         self.assertEqual(self.ride.execute.await_count, 2)
 
+    async def test_bike_saver_realme_selection_then_separate_named_approval(self):
+        from unittest.mock import AsyncMock
+        from backend.rides import match_product
+        ride = self.ride
+        ride.confirmed_pickup, ride.trip_destination = "Park Gate", "Station"
+        ride.fares = {"Auto": "₹368.12", "Bike Saver": "₹136.73"}
+        ride.execute = AsyncMock(side_effect=[
+            {"ok": True, "pickup": "Park Gate", "destination": "Station", "vehicle": "Bike Saver", "fare": "₹136.73"},
+            {"ok": True, "state": "searching_driver"},
+        ])
+        menu = ride.ask("choose_vehicle")
+        ride.reply, ride.armed = "Bike Saver book kar do bas.", True
+        review = await ride.handle("choose_ride_vehicle", {"vehicle": "bike", "ticket": menu["ticket"]})
+        self.assertEqual(review["fare"], "₹136.73")
+        self.assertIn("one short question", review["instruction"])
+        for words in ("Book kar rahe ho kya", "don't book the bike", "book the Auto", "book the bike tomorrow"):
+            self.assertFalse(ride.approves_payment("book_ride", words.lower()))
+        self.assertIsNone(match_product("bike", ["Bike Saver", "Uber Moto"]))
+        for words in ("book the bike", "bike saver book kar do bas", "बाइक सेवर बुक कर दो"):
+            self.assertTrue(ride.approves_payment("book_ride", words))
+        ride.reply = "Book the bike"
+        refused = await ride.handle("book_ride", {"ticket": review["ticket"]})
+        self.assertFalse(refused["ok"])
+        self.assertEqual(ride.execute.await_count, 1)
+        ride.reply, ride.armed = "Bike Saver book kar do.", True
+        result = await ride.handle("book_ride", {"ticket": review["ticket"]})
+        self.assertEqual(result["state"], "searching_driver")
+        self.assertEqual([call.args[0] for call in ride.execute.await_args_list], ["quote", "submit"])
+
     async def test_final_pickup_requires_an_independent_answer_for_the_visible_pin(self):
         async def execute(action, args):
             self.actions.append(action)

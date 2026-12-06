@@ -82,6 +82,10 @@ def error(message, **fields):
     return {"ok": False, "message": message, **fields}
 
 
+BIKE_NAMES = {"bike", "moto", "motorcycle", "motorbike", "बाइक", "मोटो"}
+BIKE_LABELS = BIKE_NAMES | {"bikesaver", "motosaver", "bikego"}
+
+
 def match_product(request, offers):
     if not isinstance(request, str):
         return None
@@ -90,10 +94,14 @@ def match_product(request, offers):
         return normalize(name).replace(" ", "").removeprefix("uber")
 
     wanted = key(request)
+    if wanted in BIKE_NAMES:
+        bikes = [name for name in offers if key(name) in BIKE_LABELS]
+        if len(bikes) == 1:
+            return bikes[0]
     exact = [name for name in offers if key(name) == wanted]
     if len(exact) == 1:
         return exact[0]
-    categories = ({"bike", "moto", "motorcycle", "motorbike"}, {"sedan", "gosedan"})
+    categories = ({"sedan", "gosedan"},)
     for names in categories:
         if wanted in names:
             matching = [name for name in offers if key(name) in names]
@@ -309,11 +317,15 @@ class Ride:
         return {
             **self.ask("review"),
             **self.quote,
-            "instruction": "Speak the short pickup and drop-off as a complete first sentence, then pause. "
-                           "Ask whether to book this exact vehicle at the exact fare, including paise. "
-                           "For example: 'Park Gate to Terminal Two. Shall I book the Auto for ...?' "
-                           "Use only this quote's places, vehicle and price. Wait for a fresh yes.",
+            "instruction": self.review_instruction(),
         }
+
+    def review_instruction(self):
+        if self.confirmed_pickup and self.trip_destination == self.quote.get("destination"):
+            return ("Pickup and drop were already confirmed. Ask one short question now: shall I book "
+                    "the quoted vehicle for the exact fare including paise? Wait for a fresh answer.")
+        return ("Give the short pickup and drop, then ask whether to book this vehicle at the exact "
+                "fare including paise. Wait for a fresh answer.")
 
     def final_pickup_prompt(self):
         if self.state != "final_pickup" or time.monotonic() >= self.expires:
@@ -341,8 +353,22 @@ class Ride:
     def approves_payment(self, name, heard):
         if name == "confirm_pickup_spot":
             return heard in YES or heard in PICKUP_YES
-        return heard in YES or bool(name == "book_ride" and match_product("auto", [self.quote["vehicle"]])
-            and re.fullmatch(r"(?:अरे )?(?:बुक (?:कीजिए|कर दो) (?:ऑटो|auto)|(?:ऑटो|auto) बुक (?:कीजिए|कर दो))(?: भाई)?", heard))
+        if heard in YES:
+            return True
+        if name != "book_ride":
+            return False
+        # Treat a named imperative as approval only for the vehicle just reviewed.
+        # Match the entire utterance so a question, negation or correction cannot pay.
+        match = re.fullmatch(r"(?:please )?book (?:the |an? )?(.+?)(?: please)?", heard)
+        if not match:
+            match = re.fullmatch(r"(?:अरे )?(?:बुक (?:कीजिए|कर दो)) (.+?)(?: भाई)?", heard)
+        if not match:
+            match = re.fullmatch(r"(.+?) (?:book (?:kar do|karo)|बुक (?:कीजिए|कर दो))(?: bas| बस| भाई)?", heard)
+        if not match:
+            return False
+        name_spoken = {"बाइक सेवर": "bike saver", "ऑटो": "auto"}.get(match[1], match[1])
+        vehicle = self.quote["vehicle"]
+        return match_product(name_spoken, self.fares or [vehicle]) == vehicle
 
     def correcting_drop(self, name, args):
         number = args.get("number")
@@ -518,8 +544,7 @@ class Ride:
             if not self.armed and self.state == "review" and self.quote:
                 self.reply = ""
                 return {"ok": False, "state": "review", "ticket": self.ticket, **self.quote,
-                        "instruction": "The previous quote was not heard in full. Read the pickup, drop, "
-                                       "vehicle and exact fare now. Ask for a fresh yes. Wait for the rider."}
+                        "instruction": "No request has been sent. " + self.review_instruction()}
             if not self.armed and self.state == "choose_vehicle" and self.fares:
                 self.reply = ""
                 return {"ok": False, "state": self.state, "ticket": self.ticket, "fares": self.fares,
