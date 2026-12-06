@@ -59,13 +59,18 @@ class Ride:
         self.expires = 0
 
     def listen(self, content):
+        address_prompt = self.state in {"need_pickup", "choose_pickup", "choose_destination"}
         if content.get("interrupted"):
-            self.prompt_audio = self.armed = False
+            self.prompt_audio = False
+            if not address_prompt:
+                self.armed = False
         self.reply += content.get("inputTranscription", {}).get("text", "")
         self.reply = self.reply[-1024:]
         for part in content.get("modelTurn", {}).get("parts", []):
             if part.get("inlineData", {}).get("mimeType", "").startswith("audio/"):
                 self.prompt_audio = True
+                if address_prompt:
+                    self.armed = True
         if content.get("turnComplete") and self.prompt_audio:
             self.armed = bool(self.ticket)
             self.reply = ""
@@ -126,7 +131,7 @@ class Ride:
             self.confirmed_pickup = ""
             return await self.search_drop("search")
         expected = {
-            "search_pickup": "need_pickup",
+            "search_pickup": "choose_pickup" if self.state == "choose_pickup" else "need_pickup",
             "confirm_pickup": "choose_pickup",
             "confirm_destination": "choose_destination",
             "book_ride": "review",

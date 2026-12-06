@@ -87,9 +87,9 @@ class VoiceSession:
                 blob = part.get("inlineData", {})
                 if blob.get("mimeType", "").startswith("audio/"):
                     await self.phone.send_json({"type": "audio", "data": blob["data"]})
-            if "toolCallCancellation" in msg:
-                if self.worker:
-                    self.worker.cancel()
+            cancelled = msg.get("toolCallCancellation", {}).get("ids", [])
+            if self.worker and not self.worker.done() and self.worker.get_name() in cancelled:
+                self.worker.cancel()
                 self.ride.reset()
                 await self.phone.send_json({"type": "cancel"})
             for fc in msg.get("toolCall", {}).get("functionCalls", []):

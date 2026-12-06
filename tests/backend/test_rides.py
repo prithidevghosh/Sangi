@@ -29,6 +29,15 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         }
         self.ticket = self.ride.ask("review")["ticket"]
 
+    def test_rider_can_interrupt_pickup_prompt_but_not_fare_approval(self):
+        for state in ["choose_pickup", "review"]:
+            self.ride.ask(state)
+            self.ride.listen({"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm"}}]}})
+            self.ride.listen({"interrupted": True})
+            self.ride.listen({"inputTranscription": {"text": "Change the pickup"}})
+            self.assertEqual(self.ride.armed, state == "choose_pickup")
+            self.assertEqual(self.ride.reply, "Change the pickup")
+
     async def test_expired_approval(self):
         self.ride.expires = 0
         self.ride.armed = True
