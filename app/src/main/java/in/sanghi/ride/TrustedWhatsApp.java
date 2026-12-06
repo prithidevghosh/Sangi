@@ -17,7 +17,7 @@ import org.json.JSONObject;
 final class TrustedWhatsApp {
   static final String PACKAGE = BuildConfig.WHATSAPP_PACKAGE;
   static final String PREFS = "trusted_whatsapp";
-  private static final long COMPOSE_TIMEOUT_MS = 20000;
+  private static final long OPEN_TIMEOUT_MS = 20000;
   private static final Handler main = new Handler(Looper.getMainLooper());
   private static boolean scheduled;
 
@@ -111,13 +111,15 @@ final class TrustedWhatsApp {
     String state = state(context), body = p.getString("body", "");
     if (body.isEmpty() || !unresolved(state)) return;
     long age = System.currentTimeMillis() - p.getLong("started", 0);
-    if (state.equals("composing") && (age < 0 || age > COMPOSE_TIMEOUT_MS)) {
-      p.edit().putString("state", "draft_timeout").commit();
-      return;
-    }
     var service = RideAccess.current;
     if (service == null) return;
     var root = service.foregroundRoot(PACKAGE);
+    // Once the share picker displays our exact draft, let the user take their time selecting a contact.
+    boolean choosing = root != null && body.equals(text(visible(root, "link_message_text_entry")));
+    if (state.equals("composing") && !choosing && (age < 0 || age > OPEN_TIMEOUT_MS)) {
+      p.edit().putString("state", "draft_timeout").commit();
+      return;
+    }
     if (state.equals("composing")) {
       boolean picker = p.getString("phone", "").isEmpty();
       if (!matchesDraft(root, p, picker, body)) return;

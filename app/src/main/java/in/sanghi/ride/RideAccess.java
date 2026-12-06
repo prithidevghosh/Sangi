@@ -13,8 +13,7 @@ public final class RideAccess extends AccessibilityService {
 
   protected void onServiceConnected() {
     var info = getServiceInfo();
-    // Window transitions from other apps dismiss the WhatsApp overlay immediately.
-    info.packageNames = null;
+    info.packageNames = new String[]{BuildConfig.RIDE_PACKAGE, BuildConfig.YOUTUBE_PACKAGE, TrustedWhatsApp.PACKAGE};
     setServiceInfo(info);
     current = this;
     selector = new WhatsAppSelector(this);

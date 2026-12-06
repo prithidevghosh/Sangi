@@ -87,6 +87,8 @@ public final class WhatsAppAssessment extends Activity {
     screen();
     label(row.optString("title"), 28);
     label(row.optString("reason"), 20);
+    String evidence = row.optString("evidence");
+    if (!evidence.isBlank() && redact(selected).contains(evidence)) label("In the message: “" + evidence + "”", 18);
     label(row.optString("next"), 20);
     label(source + " Sender identity is unverified.", 16);
     String advice = row.optString("title") + ". " + row.optString("reason") + " " + row.optString("next");

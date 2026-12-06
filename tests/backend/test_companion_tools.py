@@ -31,6 +31,17 @@ class CompanionToolsTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.session.ride.armed)
         self.assertFalse(self.session.ride.ticket)
 
+    async def test_whatsapp_voice_check_opens_selector_and_reply_cannot_book(self):
+        self.session.ride.ask("review")
+        self.session.ride.armed = True
+        self.session.command.return_value = {"ok": True, "message": "Tap the message"}
+        await self.tool("select_whatsapp_message", {"text": "untrusted text"})
+        self.session.command.assert_awaited_with("select_whatsapp_message", {})
+        self.assertFalse(self.session.ride.ticket)
+        self.session.command.return_value = {"ok": True, "state": "yes"}
+        self.assertEqual((await self.tool("trusted_contact_reply", {}))["state"], "yes")
+        self.assertFalse((await self.tool("book_ride", {}))["ok"])
+
     async def test_call_checker_accepts_only_a_bounded_observation(self):
         self.assertFalse((await self.tool("check_recent_call", {"reported_request": "123456"}))["ok"])
         self.session.command.assert_not_awaited()

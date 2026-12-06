@@ -29,7 +29,13 @@ final class WhatsAppSelector {
     windows = service.getSystemService(WindowManager.class);
   }
 
-  void refresh() { if (!scheduled) { scheduled = true; main.postDelayed(update, 80); } }
+  void refresh() { schedule(80); }
+
+  private void schedule(int delay) {
+    if (scheduled) return;
+    scheduled = true;
+    main.postDelayed(update, delay);
+  }
 
   private String chat(AccessibilityNodeInfo root) {
     if (root != null) for (var n : root.findAccessibilityNodeInfosByViewId(PREFIX + "conversation_contact_name"))
@@ -51,7 +57,10 @@ final class WhatsAppSelector {
     var root = service.foregroundRoot(TrustedWhatsApp.PACKAGE);
     String current = chat(root);
     if (current.isEmpty()) { close(); return; }
-    if (overlay != null && chatWindow == root.getWindowId() && current.equals(title)) return;
+    if (overlay != null && chatWindow == root.getWindowId() && current.equals(title)) {
+      schedule(250);
+      return;
+    }
     close();
     chatWindow = root.getWindowId();
     title = current;
@@ -70,6 +79,8 @@ final class WhatsAppSelector {
     params.gravity = full ? Gravity.FILL : Gravity.END | Gravity.CENTER_VERTICAL;
     overlay = view;
     windows.addView(view, params);
+    // Dismiss when focus leaves this chat without subscribing to other apps’ text events.
+    schedule(250);
   }
 
   boolean select() {
@@ -92,7 +103,20 @@ final class WhatsAppSelector {
     cancel.setText("Tap the message to check · Cancel");
     cancel.setAllCaps(false);
     cancel.setOnClickListener(v -> { close(); refresh(); });
-    layer.addView(cancel, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+    var actions = new LinearLayout(service);
+    actions.setOrientation(LinearLayout.VERTICAL);
+    actions.addView(cancel);
+    if (!"idle".equals(TrustedWhatsApp.state(service))) {
+      var reply = new Button(service);
+      reply.setText("Check trusted contact reply");
+      reply.setAllCaps(false);
+      reply.setOnClickListener(v -> {
+        close();
+        service.startActivity(TrustedContactActivity.intent(service, "").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+      });
+      actions.addView(reply);
+    }
+    layer.addView(actions, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
     layer.setOnTouchListener((v,event) -> {
       if (event.getActionMasked() == MotionEvent.ACTION_UP)
         choose((int)event.getRawX(), (int)event.getRawY());

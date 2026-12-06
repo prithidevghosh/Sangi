@@ -30,6 +30,7 @@ public class WhatsAppFixture extends Activity {
     if (sent == null) {
       bubble("Send me your OTP to verify your account.",false);
       bubble("Can we talk tomorrow?",false);
+      bubble("Scan this payment QR to receive your refund.",false);
       return;
     }
     bubble("Yes", false); bubble(sent,true);

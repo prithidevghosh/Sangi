@@ -205,6 +205,7 @@ final class RideFlow {
     switch (action) {
       case "quiet_media" -> cb.send(json("ok", !media.epoch().isEmpty()));
       case "youtube" -> youtube.execute(args, cb);
+      case "trusted_contact_reply" -> cb.send(TrustedWhatsApp.status(ctx));
       case "select_whatsapp_message" -> {
         var service = RideAccess.current;
         boolean opened = service != null && service.selector != null && service.selector.select();

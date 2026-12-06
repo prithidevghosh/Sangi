@@ -15,6 +15,7 @@ EXTRA = {
     "qr_refund": ("high_risk", "Strong scam warning", "The sender asks you to scan a payment QR code to receive money.", "Check incoming money in your own payment app."),
     "impersonation": ("caution", "Verify who is asking", "The sender claims a familiar identity and asks you to act.", "Reach that person on a number you already know."),
     "digital_arrest": ("high_risk", "Strong scam warning", "Someone claiming official authority is demanding money or secrecy under threat of arrest.", "Stop engaging. Verify the claim independently through the agency."),
+    "job_deposit": ("high_risk", "Strong scam warning", "You are being asked to pay to unlock job earnings or paid tasks.", "Keep your money and contact the employer through a channel you find independently."),
     "ordinary": ("low_indicators", "No obvious scam signs", "The selected text appears to be an ordinary conversation or notice.", "The text alone cannot confirm who wrote it."),
 }
 for key, values in EXTRA.items():
@@ -31,6 +32,7 @@ remote_access: asks to grant screen access or install remote-control software, n
 prize_fee: demands payment to obtain winnings. digital_arrest: official threat paired with coercion
 to pay or remain isolated. threat_and_link: threatened suspension plus supplied callback/link.
 impersonation: claimed family/business identity asking for a favor, payment or change of channel.
+job_deposit: payment demanded to unlock wages, tasks, or withdrawals. A job offer alone is insufficient.
 urgent_payment: pressure to pay. A link alone never proves fraud. An unexpected invoice or delivery
 fee is unclear unless other indicators apply. Ordinary applies only to routine social text or a
 notice without a risky request. For ambiguity, unverifiable requests, obscured substance, unsupported
@@ -84,7 +86,10 @@ async def review(check, model, access_token):
     severity = {"high_risk": 4, "caution": 3, "inconclusive": 2, "possible_promotion": 1, "low_indicators": 0}
     if local != "unclear" and severity[RULES[local]["level"]] >= severity[RULES[signal]["level"]]:
         return fallback
-    return verdict(signal, "gemini")
+    result = verdict(signal, "gemini")
+    if signal not in {"ordinary", "unclear"}:
+        result["evidence"] = evidence[:160]
+    return result
 
 
 def register_review(app, authenticate, model, access_token):

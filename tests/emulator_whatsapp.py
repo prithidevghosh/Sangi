@@ -6,7 +6,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
-def run(serial):
+def run(serial, live_gemini=False):
     def shell(*args):
         return subprocess.check_output(["adb", "-s", serial, "shell", shlex.join(args)], text=True, timeout=18)
     assert serial.startswith("emulator-") and shell("getprop", "ro.kernel.qemu").strip() == "1"
@@ -44,8 +44,11 @@ def run(serial):
     shell("settings","put","secure","enabled_accessibility_services","")
     shell("settings","put","secure","enabled_accessibility_services",qa+"/in.sanghi.ride.RideAccess")
     time.sleep(1)
-    for message,title in [("Send me your OTP to verify your account.","Strong scam warning"),
-                          ("Can we talk tomorrow?","More context needed")]:
+    cases = [("Send me your OTP to verify your account.","Strong scam warning"),
+             ("Can we talk tomorrow?","More context needed")]
+    if live_gemini:
+        cases.insert(0, ("Scan this payment QR to receive your refund.", "Strong scam warning"))
+    for message,title in cases:
         shell("am","start","-W","-n",fixture+"/.WhatsAppFixture")
         # uiautomator dumps the focused app window. Capture bubble coordinates before
         # asking Android for all accessibility windows (including the Sangi overlay).
@@ -58,7 +61,10 @@ def run(serial):
         w,h=map(int,re.findall(r"(\d+)x(\d+)",shell("wm","size"))[-1])
         shell("input","tap",str(w-52),str(h//2))
         time.sleep(.25); tap(bubble)
-        find("Check on this phone",True); find(title)
+        online = message.startswith("Scan this")
+        find("Check with Gemini" if online else "Check on this phone",True)
+        find(title)
+        if online: find("Reviewed with Gemini. Sender identity is unverified.")
         if title=="Strong scam warning":
             find("Done",True); continue
         find("Ask someone I trust",True)
@@ -79,4 +85,5 @@ def run(serial):
     print("PASS WhatsApp selected bubble, scam warning, alternate recipient, one send and later confirmation")
 
 if __name__=="__main__":
-    p=argparse.ArgumentParser(); p.add_argument("--serial",required=True); run(p.parse_args().serial)
+    p=argparse.ArgumentParser(); p.add_argument("--serial",required=True); p.add_argument("--live-gemini",action="store_true")
+    args=p.parse_args(); run(args.serial,args.live_gemini)
