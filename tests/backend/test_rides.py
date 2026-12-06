@@ -40,6 +40,51 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(spoken_places(["16, Cross Road · Park Layout, City, State"], pickup=True),
                          ["16, Cross Road, Park Layout"])
 
+    async def test_repeated_destination_title_waits_for_first_or_locality(self):
+        from unittest.mock import AsyncMock
+        ride = self.ride
+        options = ["Marathahalli Bridge · Lakshminarayana Pura, Bengaluru",
+                   "Marathahalli Bridge · Marathalli Bridge, Subbaiah Reddy Colony, Bengaluru"]
+        result = ride.choices({"ok": True, "options": options}, "destination")
+        self.assertIn("Subbaiah Reddy Colony", result["spoken_options"][1])
+        ride.reply, ride.armed = "Marathahalli Bridge.", True
+        ride.execute = AsyncMock()
+        again = await ride.handle("confirm_destination", {"ticket": result["ticket"], "number": 2})
+        self.assertEqual(again["state"], "choose_destination")
+        ride.execute.assert_not_awaited()
+        ride.reply, ride.armed = "First wala.", True
+        ride.execute.side_effect = [{"ok": True, "canListFares": True},
+                                   {"ok": True, "fares": {"Auto": "₹125"}, "destination": options[0], "pickup": "Park Gate"}]
+        menu = await ride.handle("confirm_destination", {"ticket": result["ticket"], "number": 1})
+        self.assertEqual(menu["fares"], {"Auto": "₹125"})
+        self.assertEqual(ride.execute.await_args_list[0].args[1]["destination"], options[0])
+
+    async def test_correction_rereads_full_address_even_if_the_options_reorder(self):
+        from unittest.mock import AsyncMock
+        import time
+        r = self.ride
+        r.options = ["Bridge · North", "Bridge · South"]
+        r.trip_destination, r.confirmed_pickup = r.options[1], "Park Gate"
+        r.last_drop_ticket, r.last_drop_expires = "original-choices", time.monotonic()+60
+        r.reply, r.state, r.destination_query = "First wala", "fare_lookup", "Bridge"
+        r.execute = AsyncMock(side_effect=[{"ok": True, "options": list(reversed(r.options))},
+                                           {"ok": True, "canListFares": True},
+                                           {"ok": True, "fares": {"Auto": "₹100"}, "pickup": "Park Gate",
+                                            "destination": "Bridge · North"}])
+        result = await r.handle("confirm_destination", {"ticket": "original-choices", "number": 1})
+        self.assertEqual(result["destination"], "Bridge · North")
+        self.assertEqual([c.args[0] for c in r.execute.await_args_list], ["resume_destination", "select", "list_fares"])
+
+    async def test_screen_only_fares_are_spoken_without_creating_a_paid_quote(self):
+        from unittest.mock import AsyncMock
+        self.ride.execute = AsyncMock(return_value={"ok": True, "fares": {"Auto": "₹125"}, "displayOnly": True})
+        visible = await self.ride.read_fares()
+        self.assertTrue(visible["displayOnly"])
+        self.assertEqual(visible["fares"], {"Auto": "₹125"})
+        self.assertFalse(self.ride.ticket)
+        self.assertFalse(self.ride.fares)
+        self.assertFalse(self.ride.armed)
+
     def test_rider_can_interrupt_pickup_prompt_but_not_fare_approval(self):
         for state in ["choose_pickup", "choose_vehicle", "review"]:
             self.ride.ask(state)

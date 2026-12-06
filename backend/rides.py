@@ -6,6 +6,7 @@ import secrets
 import time
 import unicodedata
 from pathlib import Path
+from difflib import SequenceMatcher
 
 
 def normalize(text):
@@ -57,7 +58,8 @@ def spoken_places(options, *, pickup=False):
     for label in options:
         title, _, address = label.partition(" · ")
         short = re.split(r" \| | - ", title, maxsplit=1)[0].strip() or title
-        locality = address.split(",", 1)[0].strip()
+        locality = next((part.strip() for part in address.split(",") if part.strip() and
+                         SequenceMatcher(None, normalize(part), normalize(title)).ratio() < 0.85), "")
         names = [short, title]
         if locality:
             local_name = f"{title}, {locality}"
@@ -112,6 +114,8 @@ class Ride:
         self.vehicle = ""
         self.fare_only = self.can_list_fares = False
         self.trip_destination = ""
+        self.last_drop_ticket = ""
+        self.last_drop_expires = 0
         self.fares = {}
         self.quote = {}
         self.final_spot = {}
@@ -173,7 +177,8 @@ class Ride:
             "ok": True, "state": self.state, "ticket": self.ticket, "options": self.options,
             "spoken_options": spoken_places(self.options),
             "instruction": "Start directly with the first short place name from spoken_options. When there are several, "
-                           "say the first as a separate phrase, pause, then offer the others in order and ask which one. "
+                           "give ALL the options in their original order. For repeated titles, number each choice and say its distinct locality. "
+                           "A shared name cannot identify the row. Ask for its number or locality. "
                            "For example: 'Terminal Two. Or Terminal One?' Use the actual labels. Full options are available for clarification. When the rider names "
                            "a listed option, call confirm_destination with its number. If they also "
                            "ask the price, set fare_only true on that same call.",
@@ -262,10 +267,14 @@ class Ride:
             return seen
         fares = seen.get("fares")
         pickup = seen.get("pickup")
+        if not isinstance(fares, dict) or not labels(list(fares), 64) or not all(valid_fare(f) for f in fares.values()):
+            return error("Uber did not show readable prices.")
+        if seen.get("displayOnly") is True:
+            return {"ok": True, "state": "fare_lookup", "fares": fares, "displayOnly": True,
+                    "instruction": "Read the visible prices now. Uber has not identified the exact route for these prices. "
+                                   "To book, reopen the destination search and confirm the specific row first."}
         if (seen.get("destination") != self.trip_destination or not isinstance(pickup, str)
-            or not pickup.strip() or not isinstance(fares, dict) or not labels(list(fares), 64)
-            or not all(valid_fare(fare) for fare in fares.values())
-            or not self.matches_pickup(pickup)):
+            or not pickup.strip() or not self.matches_pickup(pickup)):
             return error("I could not verify these fares for the requested trip.")
         self.fares = fares
         return {**self.ask("choose_vehicle"), "fares": fares, "pickup": pickup,
@@ -335,7 +344,31 @@ class Ride:
         return heard in YES or bool(name == "book_ride" and match_product("auto", [self.quote["vehicle"]])
             and re.fullmatch(r"(?:अरे )?(?:बुक (?:कीजिए|कर दो) (?:ऑटो|auto)|(?:ऑटो|auto) बुक (?:कीजिए|कर दो))(?: भाई)?", heard))
 
+    def correcting_drop(self, name, args):
+        number = args.get("number")
+        return (name == "confirm_destination" and self.state in {"fare_lookup", "choose_vehicle", "review"}
+                and bool(self.last_drop_ticket) and args.get("ticket") == self.last_drop_ticket
+                and time.monotonic() < self.last_drop_expires and bool(self.reply.strip())
+                and type(number) is int and 1 <= number <= len(self.options)
+                and self.trip_destination in self.options and self.options[number - 1] != self.trip_destination)
+
+    async def change_drop_choice(self, args):
+        wanted = self.options[args["number"] - 1]
+        heard = self.reply
+        self.last_drop_ticket = ""
+        self.reset()
+        self.trip_destination, self.fares, self.quote, self.can_list_fares = "", {}, {}, False
+        fresh = await self.search_drop("resume_destination" if self.confirmed_pickup else "search", edit=True)
+        if fresh.get("state") != "choose_destination" or wanted not in self.options:
+            return fresh
+        # The rider chose this exact full address. Re-read the list and map its new position.
+        self.armed, self.reply = True, heard
+        return await self.handle("confirm_destination", {**args, "ticket": self.ticket,
+                                                        "number": self.options.index(wanted) + 1})
+
     async def handle(self, name, args):
+        if self.correcting_drop(name, args):
+            return await self.change_drop_choice(args)
         starting = name in {"start_current_pickup", "set_ride_destination", "search_destination"}
         reports_no_ride = args.get("previous_ride_inactive") is True and bool(self.reply.strip())
         if self.state == "final_pickup" and starting and reports_no_ride:
@@ -545,6 +578,13 @@ class Ride:
                 if clarification:
                     self.destination_query = clarification.strip()
             chosen = self.options[index - 1]
+            title = normalize(chosen.split(" · ", 1)[0])
+            if (name == "confirm_destination" and sum(normalize(row.split(" · ", 1)[0]) == title
+                                                       for row in self.options) > 1
+                    and (heard == title or args.get("shared_name_only") is True)):
+                return {**self.pending_destination(), "instruction": "That name matches multiple rows. "
+                        "Briefly number each matching row using its original number and distinct locality. "
+                        "Ask which one, and wait. Use their explicit number or locality."}
             self.reset()
             if name == "confirm_pickup":
                 result = await self.execute("select_pickup", {"pickup": chosen, "options": self.options})
@@ -552,6 +592,7 @@ class Ride:
                     return result
                 self.confirmed_pickup = chosen
                 return await self.search_drop("resume_destination")
+            self.last_drop_ticket, self.last_drop_expires = args["ticket"], self.expires
             self.fare_only = self.fare_only or args.get("fare_only") is True
             seen = await self.execute(
                 "select", {"destination": chosen, "options": self.options, "readFaresAfterSelect": True}
