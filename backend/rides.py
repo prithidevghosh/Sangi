@@ -172,8 +172,9 @@ class Ride:
         return {
             "ok": True, "state": self.state, "ticket": self.ticket, "options": self.options,
             "spoken_options": spoken_places(self.options),
-            "instruction": "Lead with spoken_options in order, as one short choice question. Omit introductory words. Mention just the part that "
-                           "distinguishes each choice. Full options are available for clarification. When the rider names "
+            "instruction": "Start directly with the first short place name from spoken_options. When there are several, "
+                           "say the first as a separate phrase, pause, then offer the others in order and ask which one. "
+                           "For example: 'Terminal Two. Or Terminal One?' Use the actual labels. Full options are available for clarification. When the rider names "
                            "a listed option, call confirm_destination with its number. If they also "
                            "ask the price, set fare_only true on that same call.",
         }
@@ -299,7 +300,10 @@ class Ride:
         return {
             **self.ask("review"),
             **self.quote,
-            "instruction": "Ask one natural booking question using the short pickup and drop-off names, exact vehicle and exact fare. Wait for a fresh yes.",
+            "instruction": "Speak the short pickup and drop-off as a complete first sentence, then pause. "
+                           "Ask whether to book this exact vehicle at the exact fare, including paise. "
+                           "For example: 'Park Gate to Terminal Two. Shall I book the Auto for ...?' "
+                           "Use only this quote's places, vehicle and price. Wait for a fresh yes.",
         }
 
     def final_pickup_prompt(self):
