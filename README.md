@@ -31,7 +31,24 @@ flowchart LR
 
 The backend holds the Gemini credential, configures the model and its tools, and manages the ride state. It selects the vehicle from observed offers, issues short-lived approval tickets and records a booking operation before asking the device to submit. Android captures and plays audio, operates Uber and verifies the focused window and exact quote immediately before tapping. Both sides retain a checkpoint when the outcome is uncertain. [API and implementation guide](preparation.md)
 
-## Run the backend
+## Hosted Android pilot
+
+The signed ARM64 APK in `dist/Sangi-Pilot.apk` uses Sangi's Cloud Run API in project `sangi-516818`. Give each tester the APK and one unused invite. They install the app, enter the invite once, then grant microphone and Android accessibility access for ride assistance. Uber must be installed and signed in for actual rides. Reinstalling or clearing app data requires a new invitation. The same APK runs against Cloud Run on a local phone or emulator with the Mac backend and Metro stopped.
+
+The Cloud Run service uses the attached `sangi-voice` account to open Vertex Live sessions. Firestore stores invite redemptions, device identities, short-lived session leases, daily counts and pending booking operations. A session lasts up to five minutes. Six starts per installation and 48 across the pilot are allowed per UTC day. A failed or interrupted session uses one start. These limits control voice sessions; infrastructure and storage charges are billed separately.
+
+The operator can mint additional invites using their Google Cloud CLI login:
+
+```sh
+.venv/bin/pip install -r backend/requirements-pilot.txt
+.venv/bin/python tools/pilot_invites.py --project sangi-516818 --count 5 --output .sangi-local/next-invites.txt
+```
+
+Keep each invite private. To revoke a tester, find its device digest in the redeemed Firestore invite and remove the matching `sangi_testers` document. New session requests will be rejected. Active sessions expire automatically. Keep the signing store and password in `.sangi-local` backed up privately for future signed APK updates.
+
+For local Android development against the pilot, set `SANGI_API_ORIGIN=https://sangi-pilot-664194789678.us-central1.run.app` when building, or add that URL as `hostedOrigin` to `.sangi-local/android.properties`. The QA fixture keeps its loopback endpoint.
+
+## Run a separate development backend
 
 Use Python 3.11+, OpenSSL, and a trusted local Wi-Fi network. On macOS, from the checkout:
 
@@ -96,7 +113,7 @@ After installation, the **Expo project QR** opens Sanghi’s custom client. Fast
 .venv/bin/python -m unittest discover -s tests/backend
 ```
 
-The Android suite exercises the client, backend, microphone transport and a separate Android ride fixture. A controlled Gemini protocol peer supplies the speech transcripts and tool calls. It checks destination selection, fare changes, refusal, foreground loss, duplicate requests and restart recovery. A signed-in phone and a valid Gemini key are required to verify live speech and real dispatch. [Emulator commands and physical acceptance test](preparation.md)
+The Android suite exercises the client, backend, microphone transport and a separate Android ride fixture. A controlled Gemini protocol peer supplies the speech transcripts and tool calls. It checks destination selection, fare changes, refusal, foreground loss, duplicate requests and restart recovery. The hosted pilot supports live speech; verifying a real dispatch also requires a signed-in Uber account on the phone. [Emulator commands and physical acceptance test](preparation.md)
 
 ## Project map
 
@@ -108,4 +125,4 @@ The Android suite exercises the client, backend, microphone transport and a sepa
 | `ride-fixture/`, `tests/` | Isolated Android ride app, emulator harness and backend tests |
 | `tools/` | Local TLS configuration, development-client installation and QR generation |
 
-This build provisions one development identity for a trusted phone and runs one API worker. Public service deployment needs individual rider/device authentication and shared session coordination. Keep generated APKs and credentials private.
+The optional LAN development backend provisions one identity for a trusted phone. The hosted pilot pairs each installation individually.
