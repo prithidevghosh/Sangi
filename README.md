@@ -1,14 +1,14 @@
-# Sanghi
+# Sangi
 
-Sanghi helps an older adult book an Uber by speaking to their Android phone. A rider can say **“मुझे मंदिर जाना है”**, clarify which temple they mean, hear Uber’s actual pickup and fare, and decide whether to book. The rider supplies an address or landmark in conversation. Sanghi reads the matches visible in Uber.
+Sangi helps an older adult book an Uber by speaking to their Android phone. A rider can say **“मुझे मंदिर जाना है”**, clarify which temple they mean, hear Uber’s actual pickup and fare, and decide whether to book. The rider supplies an address or landmark in conversation. Sangi reads the matches visible in Uber.
 
-<img src="docs/media/sanghi-home.png" width="250" alt="Sanghi’s Android home screen with its illustrated ride ticket and Talk to Sanghi button">
+<img src="docs/media/sanghi-home.png" width="250" alt="Sangi’s Android home screen with its illustrated ride ticket and Talk to Sangi button">
 
 ## Try a ride
 
-Open **Sanghi → Talk to Sanghi**. On first use, allow microphone access and enable **Sanghi ride assistance** in Android Accessibility. Uber must already be signed in, with location, pickup and payment available. Use Uber’s English interface for this prototype. Gemini Live handles the spoken conversation, including mixed-language requests.
+Open **Sangi → Talk to Sangi**. On first use, allow microphone access and enable **Sangi ride assistance** in Android Accessibility. Uber must already be signed in, with location, pickup and payment available. Use Uber’s English interface for this prototype. Gemini Live handles the spoken conversation, including mixed-language requests.
 
-| What the rider says or sees | What Sanghi does |
+| What the rider says or sees | What Sangi does |
 |---|---|
 | “Mujhe ek Uber chahiye.” | Asks where the rider wants to go. |
 | A place has two branches | Reads the visible address options and asks which branch is correct. |
@@ -104,7 +104,7 @@ For the first install, run the following in another terminal at the repository r
 .venv/bin/python tools/expo_phone.py --server "http://$(ipconfig getifaddr en0):8081"
 ```
 
-After installation, the **Expo project QR** opens Sanghi’s custom client. Fast Refresh updates React Native UI edits. Keep the backend and Metro running. Native accessibility and audio-service changes need a new development build. Expo Go does not include Sanghi’s native Uber service. [Expo development builds](https://docs.expo.dev/develop/development-builds/use-development-builds/)
+After installation, the **Expo project QR** opens Sangi’s custom client. Fast Refresh updates React Native UI edits. Keep the backend and Metro running. Native accessibility and audio-service changes need a new development build. Expo Go does not include Sangi’s native Uber service. [Expo development builds](https://docs.expo.dev/develop/development-builds/use-development-builds/)
 
 ## Test it
 

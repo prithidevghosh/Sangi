@@ -33,14 +33,14 @@ def main():
     )
     parser.add_argument("--apk", type=Path, default=DEFAULT_APK)
     parser.add_argument(
-        "--out", type=Path, default=Path.home() / "Downloads/Sanghi-Android"
+        "--out", type=Path, default=Path.home() / "Downloads/Sangi-Android"
     )
     args = parser.parse_args()
     server = args.server.rstrip("/")
     opener = build_opener(ProxyHandler({}))
     with opener.open(server + "/status", timeout=5) as response:
         if response.read() != b"packager-status:running":
-            parser.error("Start the Sanghi Expo development server first.")
+            parser.error("Start the Sangi Expo development server first.")
     manifest_request = Request(
         server, headers={"expo-platform": "android", "Accept": "application/expo+json"}
     )
@@ -56,13 +56,13 @@ def main():
         parser.error("This Metro server is running a different project.")
     url = "exp+sanghi://expo-development-client/?url=" + quote(server, safe="")
     args.out.mkdir(parents=True, exist_ok=True)
-    qr = args.out / "Sanghi-Expo.png"
+    qr = args.out / "Sangi-Expo.png"
     qrcode.make(url, box_size=12, border=5).save(qr)
     print(f"Expo project QR: {qr}", flush=True)
     if args.qr_only:
         return
     if not args.apk.is_file():
-        parser.error("Build the Sanghi Expo development APK first.")
+        parser.error("Build the Sangi Expo development APK first.")
     serial = args.device
     if not serial:
         guid = (
@@ -71,7 +71,7 @@ def main():
             else None
         )
         if not guid:
-            guid = pair(args.out / "Sanghi-Expo-setup.png")
+            guid = pair(args.out / "Sangi-Expo-setup.png")
             PAIR_FILE.parent.mkdir(parents=True, exist_ok=True)
             PAIR_FILE.write_text(guid)
         print("Waiting for the paired Android device.", flush=True)
@@ -100,7 +100,7 @@ def main():
     )
     if "Status: ok" not in result:
         raise RuntimeError(result)
-    print("Opened Sanghi in the Expo development client.", flush=True)
+    print("Opened Sangi in the Expo development client.", flush=True)
 
 
 if __name__ == "__main__":

@@ -16,12 +16,12 @@ class Download(BaseHTTPRequestHandler):
         super().__init__(*args, **kwargs)
 
     def do_HEAD(self):
-        if self.path != "/Sanghi.apk":
+        if self.path not in ("/Sangi.apk", "/Sanghi.apk"):
             self.send_error(404)
             return False
         self.send_response(200)
         self.send_header("Content-Type", "application/vnd.android.package-archive")
-        self.send_header("Content-Disposition", 'attachment; filename="Sanghi.apk"')
+        self.send_header("Content-Disposition", 'attachment; filename="Sangi.apk"')
         self.send_header("Content-Length", str(self.apk.stat().st_size))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -48,7 +48,7 @@ if __name__ == "__main__":
     server = ThreadingHTTPServer(
         (str(ip), args.port), functools.partial(Download, apk=args.apk)
     )
-    url = f"http://{ip}:{args.port}/Sanghi.apk"
+    url = f"http://{ip}:{args.port}/Sangi.apk"
     qrcode.make(url, box_size=12, border=5).save(args.qr)
     print(url, flush=True)
     server.serve_forever()

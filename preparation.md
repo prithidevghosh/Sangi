@@ -1,4 +1,4 @@
-# Sanghi · Uber by voice on Android
+# Sangi · Uber by voice on Android
 
 ## Goal and scope
 
@@ -12,11 +12,11 @@ The [README](README.md) contains the first-run instructions, Android prerequisit
 |---|---|
 | “Book me an Uber.” | Gemini asks for the missing destination in the rider’s language. |
 | “Blue Peacock Library, Bengaluru.” | The app opens Uber, finds the destination input and writes the supplied address. This example is arbitrary. There is no hard-coded list of places. |
-| Uber displays North Gate and South Gate | Sanghi takes up to four visible candidate rows from the current suggestions and sends their exact labels to Gemini. It asks which address is correct and preserves locality information. |
+| Uber displays North Gate and South Gate | Sangi takes up to four visible candidate rows from the current suggestions and sends their exact labels to Gemini. It asks which address is correct and preserves locality information. |
 | “The second one.” | The controller checks the current field, re-reads the options and selects that exact row. If the results have changed or disappeared, nothing is selected. |
-| Uber shows pickup, destination, vehicle and price | Sanghi reads back the trip. A requested vehicle must have an available matching row. Without a preference, it tries Uber Go and otherwise reviews the first recognised offer. |
+| Uber shows pickup, destination, vehicle and price | Sangi reads back the trip. A requested vehicle must have an available matching row. Without a preference, it tries Uber Go and otherwise reviews the first recognised offer. |
 | “Yes.” | A new spoken response, the current review token and a current positive affirmation are required. The controller checks the route, selected vehicle, amount, quote age and action button immediately before tapping. |
-| Fare changes from ₹184 to ₹220 | Sanghi replaces the approval token, announces the new fare and waits again. The old approval cannot book. |
+| Fare changes from ₹184 to ₹220 | Sangi replaces the approval token, announces the new fare and waits again. The old approval cannot book. |
 | Uber shows “Looking for a driver” | The assistant can report a request in progress. “Driver assigned” requires separate visible evidence. Ask for status again to refresh it. |
 
 ## Who owns each decision
@@ -27,7 +27,7 @@ The [README](README.md) contains the first-run instructions, Android prerequisit
 | [Voice session](backend/voice.py) | Connects to Google using the server credential, supplies the [model setup and tool schemas](backend/gemini_setup.json), streams audio, assembles transcriptions and routes tool results. |
 | [Ride policy](backend/rides.py) | Owns the destination list, selected option, vehicle preference, quote, speech approval, quote expiration and transition rules. A correction, changed fare or unclear reply requires renewed review. |
 | [Booking store](backend/store.py) | Uses a SQLite primary key per provisioned device. A booking operation is committed before a submit command leaves the backend. An unknown outcome keeps the interlock across server and phone restarts. |
-| [Android transport](app/src/main/java/in/sanghi/ride/Backend.java) and [audio service](app/src/main/java/in/sanghi/ride/LiveSession.java) | Establish HTTPS and a secure WebSocket to Sanghi, capture microphone PCM, play response PCM and route narrowly defined device commands. A session interrupted by a call stops assistance. |
+| [Android transport](app/src/main/java/in/sanghi/ride/Backend.java) and [audio service](app/src/main/java/in/sanghi/ride/LiveSession.java) | Establish HTTPS and a secure WebSocket to Sangi, capture microphone PCM, play response PCM and route narrowly defined device commands. A session interrupted by a call stops assistance. |
 | [Android executor](app/src/main/java/in/sanghi/ride/RideFlow.java) and [accessibility adapter](app/src/main/java/in/sanghi/ride/RideAccess.java) | Read actual visible labels, apply the chosen option, read the quote and check it again before a tap. The phone keeps its own durable checkpoint before the first consequential tap. |
 | [Expo screen](mobile/App.js) and [native bridge](mobile/modules/sanghi-ride/android/src/main/java/in/sanghi/ride/SanghiRideModule.kt) | Display the current ticket, start or stop assistance and open accessibility settings. Saving a UI edit can refresh the screen while Metro runs. |
 
@@ -49,9 +49,9 @@ Base URL for local device testing is `https://<Mac-IP>:8791`. The API’s OpenAP
 
 | Direction | Messages |
 |---|---|
-| Phone → Sanghi | `{"type":"audio","data":"<base64 PCM>"}` carries mono signed 16-bit, 16 kHz audio. `{"type":"result","id":"<command id>","result":{...}}` completes exactly the specified outstanding command. |
-| Sanghi → phone | `ready` starts capture; `audio` contains base64 24 kHz PCM; `activity` refreshes the voice-session timeout; `interrupt` flushes playback; `cancel` pauses the current device operation. |
-| Sanghi → phone | `{"type":"command","id":"<uuid>","action":"quote","args":{"vehicle":"Uber Go","destination":"<confirmed label>"}}`. Allowed actions are `search`, `select`, `quote`, `submit`, `status` and `stop`. The protocol exposes no arbitrary Android package launch, coordinates or general-purpose tap. |
+| Phone → Sangi | `{"type":"audio","data":"<base64 PCM>"}` carries mono signed 16-bit, 16 kHz audio. `{"type":"result","id":"<command id>","result":{...}}` completes exactly the specified outstanding command. |
+| Sangi → phone | `ready` starts capture; `audio` contains base64 24 kHz PCM; `activity` refreshes the voice-session timeout; `interrupt` flushes playback; `cancel` pauses the current device operation. |
+| Sangi → phone | `{"type":"command","id":"<uuid>","action":"quote","args":{"vehicle":"Uber Go","destination":"<confirmed label>"}}`. Allowed actions are `search`, `select`, `quote`, `submit`, `status` and `stop`. The protocol exposes no arbitrary Android package launch, coordinates or general-purpose tap. |
 
 The public phone API accepts audio and command receipts. Gemini’s credentials, system instruction and tool declarations stay upstream of that boundary. The server serialises consequential tool calls, recognises replayed call IDs within a session, and limits receipt waits. Returned screen labels are data, including when a label resembles an instruction.
 
@@ -63,7 +63,7 @@ The public phone API accepts audio and command receipts. Gemini’s credentials,
 4. **Review.** The server requires the observed destination and vehicle to match its selection, a readable pickup and a rupee-denominated fare. It creates a new 90-second quote ticket. Gemini is instructed to read all four details and wait. An affirmative answer to the address choice cannot approve this quote.
 5. **Approve.** The backend gates a booking tool call on a fresh transcript after the model’s spoken prompt. It recognises a set of simple affirmative phrases. For an unclear reply it can ask for a one-time two-digit spoken response tied to the quote. Known explicit refusals invalidate the ticket. Speech is not biometric proof of identity.
 6. **Submit.** The server reserves the operation in SQLite. The device rechecks the focused Uber window, pickup, destination, selected vehicle and fare. A pre-tap fare change clears that reservation and requires a new server ticket. A separate “Confirm pickup” step is allowed only for the same visible reviewed trip. A repeated model call cannot silently trigger another ride.
-7. **Observe.** A result requires visible Uber request or driver-assignment evidence. A transport failure, process stop or changed screen after dispatch leaves the operation uncertain. Sanghi does not retry the booking tap. End the session, inspect the Uber trip and use **Settings → Review previous booking** before starting another request.
+7. **Observe.** A result requires visible Uber request or driver-assignment evidence. A transport failure, process stop or changed screen after dispatch leaves the operation uncertain. Sangi does not retry the booking tap. End the session, inspect the Uber trip and use **Settings → Review previous booking** before starting another request.
 
 ## Running the integration suite
 

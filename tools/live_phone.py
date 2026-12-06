@@ -15,7 +15,7 @@ import qrcode
 ROOT = Path(__file__).resolve().parents[1]
 APK = ROOT / "app/build/outputs/apk/debug/app-debug.apk"
 PAIR_FILE = ROOT / "dist/.paired-device"
-DEFAULT_QR = Path.home() / "Downloads/Sanghi-Android/Sanghi-live.png"
+DEFAULT_QR = Path.home() / "Downloads/Sangi-Android/Sangi-live.png"
 PACKAGE = "in.sanghi.ride"
 
 
@@ -155,7 +155,7 @@ def watch(resolve):
                 if "Status: ok" not in launch:
                     raise RuntimeError("Android did not confirm the launch: " + launch)
                 installed, failed_build = stamp, None
-                print("Sanghi updated and launched. Watching for edits.", flush=True)
+                print("Sangi updated and launched. Watching for edits.", flush=True)
         except (RuntimeError, subprocess.TimeoutExpired) as error:
             print(f"Device unavailable or deployment failed: {error}", flush=True)
             time.sleep(4)

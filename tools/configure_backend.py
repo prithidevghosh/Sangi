@@ -34,7 +34,7 @@ def configure(host):
             p = Path(d)
             conf = p / "openssl.cnf"
             conf.write_text(
-                f"[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=Sanghi Development\n[ext]\nsubjectAltName=IP:{host},IP:127.0.0.1,DNS:localhost\nbasicConstraints=critical,CA:TRUE\nextendedKeyUsage=serverAuth\n"
+                f"[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=Sangi Development\n[ext]\nsubjectAltName=IP:{host},IP:127.0.0.1,DNS:localhost\nbasicConstraints=critical,CA:TRUE\nextendedKeyUsage=serverAuth\n"
             )
             subprocess.run(
                 [
