@@ -42,3 +42,17 @@ jobs:
             adb -e install -r app/build/outputs/apk/qa/app-qa.apk
             adb -e install -r ride-fixture/build/outputs/apk/debug/ride-fixture-debug.apk
             python tests/emulator_ride.py --serial "$(adb -e get-serialno)"
+
+  expo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+        working-directory: mobile
+      - run: npx --no-install expo export --platform android --output-dir "${RUNNER_TEMP}/sangi-export"
+        working-directory: mobile
