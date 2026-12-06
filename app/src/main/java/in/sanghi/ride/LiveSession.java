@@ -142,7 +142,7 @@ final class LiveSession extends WebSocketListener {
                         packet.getJSONObject("args"),
                         result -> {
                             if (result.optBoolean("ok")) {
-                              if ("open_ride_app".equals(action)) FamilyEvent.record(owner, "ride");
+                              if ("list_fares".equals(action)) FamilyEvent.record(owner, "ride");
                               if ("youtube".equals(action)) FamilyEvent.record(owner, "youtube");
                             }
                             send(

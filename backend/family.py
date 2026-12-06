@@ -47,14 +47,14 @@ def account_id(claims, project):
     return hashlib.sha256(claims["sub"].encode()).hexdigest()
 
 
-def install(app, db, device_owner, project):
+def install(app, db, device_owner, project, verify=verify_firebase_token):
     from google.cloud import firestore
 
     def account(credentials=Depends(bearer)):
         if not credentials:
             raise HTTPException(401, "Sign in first.")
         try:
-            claims = verify_firebase_token(credentials.credentials, Request(), audience=project)
+            claims = verify(credentials.credentials, Request(), audience=project)
         except ValueError:
             raise HTTPException(401, "Please sign in again.") from None
         return families.document(account_id(claims, project))
@@ -70,6 +70,15 @@ def install(app, db, device_owner, project):
     def config():
         return {"projectId": project, "apiKey": os.getenv("SANGI_FIREBASE_WEB_API_KEY", ""),
                 "authDomain": f"{project}.firebaseapp.com"}
+
+    @app.post("/v1/family/profile")
+    def signup(body: Profile, family=Depends(account)):
+        from google.api_core.exceptions import AlreadyExists
+        try:
+            family.create(body.model_dump())
+        except AlreadyExists:
+            pass
+        return family.get().to_dict()
 
     @app.put("/v1/family/profile")
     def profile(body: Profile, family=Depends(account)):

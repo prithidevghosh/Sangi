@@ -1,7 +1,7 @@
 import unittest
 from fastapi import HTTPException
 from pydantic import ValidationError
-from backend.family import account_id, Invite, Activity, Label, Member
+from backend.family import account_id, Invite, Activity, Member
 
 
 class FamilyAccessTests(unittest.TestCase):
@@ -18,7 +18,7 @@ class FamilyAccessTests(unittest.TestCase):
 
     def test_bad_codes_blank_names_and_unrecognized_activity_are_rejected(self):
         for model, data in [(Invite, {"code": "123"}), (Member, {"name": " ", "relationship": "Dad"}),
-                            (Activity, {"kind": "raw_transcript", "member": "a"*20,
+                            (Activity, {"kind": "raw_transcript", "at": 1, "member": "a"*20,
                                         "id": "9ad4b449-8c59-43d5-b80e-23c7b37e4941"})]:
             with self.assertRaises(ValidationError):
                 model(**data)

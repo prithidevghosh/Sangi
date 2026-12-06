@@ -35,6 +35,7 @@ android {
             buildConfigField 'String', 'API_ORIGIN', '"http://127.0.0.1:8790"'
             buildConfigField 'String', 'DEVICE_CREDENTIAL', '"fixture-only"'
             buildConfigField 'String', 'API_CERT', '""'
+            buildConfigField 'String', 'FAMILY_ORIGIN', '""'
             buildConfigField 'String', 'RIDE_PACKAGE', '"in.sanghi.fixture"'
             buildConfigField 'String', 'YOUTUBE_PACKAGE', '"in.sanghi.fixture"'
         }

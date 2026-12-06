@@ -110,6 +110,7 @@ public final class FamilySharing extends Activity {
           if (!isFinishing() && !isDestroyed()) success.accept(response);
         });
       } catch (Exception e) {
+        android.util.Log.w("FamilySharing", method + " " + path + " failed: " + e.getClass().getSimpleName());
         runOnUiThread(() -> {
           busy = false;
           if (!isDestroyed()) status.setText("Couldn’t confirm the family connection. Check the network and pairing code, then try again.");

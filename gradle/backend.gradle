@@ -5,7 +5,10 @@ def configFile = new File(sanghiRepoRoot, '.sangi-local/android.properties')
 if (configFile.isFile()) configFile.withInputStream { local.load(it) }
 def hosted = System.getenv("SANGI_API_ORIGIN") ?: local.getProperty('hostedOrigin')
 if (hosted && !(hosted ==~ /https:\/\/[a-z0-9.-]+\.run\.app/)) throw new GradleException("Expected a Cloud Run HTTPS origin")
+def familyOrigin = System.getenv("SANGI_FAMILY_ORIGIN") ?: local.getProperty('familyOrigin', '')
+if (familyOrigin && !(familyOrigin ==~ /https:\/\/[a-z0-9.-]+\.run\.app/)) throw new GradleException("Expected a family Cloud Run HTTPS origin")
 android.defaultConfig {
+    buildConfigField 'String', 'FAMILY_ORIGIN', groovy.json.JsonOutput.toJson(familyOrigin)
     buildConfigField 'String', 'API_ORIGIN', groovy.json.JsonOutput.toJson(hosted ?: local.getProperty('origin', 'https://localhost:8791'))
     buildConfigField 'String', 'DEVICE_CREDENTIAL', groovy.json.JsonOutput.toJson(hosted ? '' : local.getProperty('credential', ''))
     buildConfigField 'String', 'API_CERT', groovy.json.JsonOutput.toJson(hosted ? '' : local.getProperty('certificate', ''))

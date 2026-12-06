@@ -68,9 +68,11 @@ final class Backend {
 
   static JSONObject request(String method, String path, JSONObject data) throws Exception {
     configureInstallation();
+    String origin = path.startsWith("/v1/family/") && !BuildConfig.FAMILY_ORIGIN.isEmpty()
+        ? BuildConfig.FAMILY_ORIGIN : BuildConfig.API_ORIGIN;
     var b =
         new Request.Builder()
-            .url(BuildConfig.API_ORIGIN + path)
+            .url(origin + path)
             .header("Authorization", "Bearer " + (installationToken != null ? installationToken : BuildConfig.DEVICE_CREDENTIAL));
     var body =
         data == null
