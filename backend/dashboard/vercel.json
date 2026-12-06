@@ -14,6 +14,10 @@
   ],
   "rewrites": [
     {
+      "source": "/v1/family",
+      "destination": "https://sangi-family-664194789678.us-central1.run.app/v1/family"
+    },
+    {
       "source": "/v1/family/:path*",
       "destination": "https://sangi-family-664194789678.us-central1.run.app/v1/family/:path*"
     }
