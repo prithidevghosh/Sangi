@@ -32,6 +32,21 @@ class ApiTest(unittest.TestCase):
             )
             self.assertIsNone(c.get("/v1/ride", headers=h).json()["pending_operation"])
 
+    def test_device_can_repeatedly_restart_voice(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = create_app(
+                devices={hashlib.sha256(b"tester").hexdigest(): "tester"},
+                access_token=lambda: "fixture", db=Path(folder) / "state",
+                upstream="ws://localhost", model="fixture",
+            )
+            headers = {"Authorization": "Bearer tester"}
+            with TestClient(app) as client:
+                for _ in range(50):
+                    session = client.post("/v1/voice/sessions", headers=headers)
+                    self.assertEqual(session.status_code, 201)
+                    closed = client.delete("/v1/voice/sessions/" + session.json()["id"], headers=headers)
+                    self.assertEqual(closed.status_code, 204)
+
     def test_stream_token_is_one_use_and_separate_from_device_credentials(self):
         from unittest.mock import patch
         from starlette.websockets import WebSocketDisconnect
