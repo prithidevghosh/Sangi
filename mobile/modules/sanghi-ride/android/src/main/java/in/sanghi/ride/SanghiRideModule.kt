@@ -67,6 +67,7 @@ class SanghiRideModule : Module() {
         }.runOnQueue(Queues.MAIN)
 
         AsyncFunction("endVoice") {
+            Voice.active?.live?.endReason = "user_stop"
             context.stopService(Intent(context, Voice::class.java))
         }.runOnQueue(Queues.MAIN)
     }

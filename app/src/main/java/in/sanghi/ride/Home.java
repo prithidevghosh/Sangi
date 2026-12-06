@@ -103,7 +103,10 @@ public final class Home extends Activity {
     button.setBackground(box(INK, 34, 0));
     button.setOnClickListener(
         v -> {
-          if (Voice.active != null) stopService(new Intent(this, Voice.class));
+          if (Voice.active != null) {
+            Voice.active.live.endReason = "user_stop";
+            stopService(new Intent(this, Voice.class));
+          }
           else begin();
         });
     page.addView(button, -1, dp(64));

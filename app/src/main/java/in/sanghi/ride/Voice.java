@@ -16,6 +16,7 @@ public final class Voice extends Service {
 
   public int onStartCommand(Intent intent, int flags, int id) {
     if (intent != null && "STOP".equals(intent.getAction())) {
+      if (live != null) live.endReason = "user_stop";
       stopSelf();
       return START_NOT_STICKY;
     }

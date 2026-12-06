@@ -131,3 +131,9 @@ The Android suite exercises the client, backend, microphone transport and a sepa
 | `tools/` | Local TLS configuration, development-client installation and QR generation |
 
 The optional LAN development backend provisions one identity for a trusted phone. The hosted pilot pairs each installation individually.
+
+### Reading a development conversation
+
+The opted-in Realme writes a private timeline for each new voice session on the phone. With USB debugging connected, run `python3 tools/voice_trace.py` for the latest session or `python3 tools/voice_trace.py --list` to find an earlier one. Pass its UUID with `--session` to read it. The timeline includes Gemini’s transcriptions, the addresses and fares returned by Uber, tool decisions, playback events and the session ending. A transcript records what Gemini understood. A missing transcript after the microphone opened is itself a diagnostic clue.
+
+For a development installation, enable tracing with `adb -d shell run-as in.sanghi.mobile touch no_backup/voice-debug.enabled`. Remove that marker to disable tracing for subsequent sessions. The files stay in the app’s private no-backup directory. Cloud Logging can be searched for `voice_trace_end` and the same UUID to check the upstream disconnect reason.

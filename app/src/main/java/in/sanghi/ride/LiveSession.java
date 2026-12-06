@@ -16,6 +16,8 @@ import org.json.*;
 final class LiveSession extends WebSocketListener {
   final Voice owner;
   final RideFlow flow;
+  final VoiceTrace trace;
+  String endReason = "service_stopped";
   final Handler main = new Handler(Looper.getMainLooper());
   final AtomicBoolean closed = new AtomicBoolean();
   final Object audioLock = new Object();
@@ -32,6 +34,7 @@ final class LiveSession extends WebSocketListener {
   LiveSession(Voice v, RideFlow f) {
     owner = v;
     flow = f;
+    trace = new VoiceTrace(v);
   }
 
   void watch() {
@@ -45,6 +48,7 @@ final class LiveSession extends WebSocketListener {
   }
 
   void open() {
+    trace.event("session_start", json("accessibilityEnabled", RideAccess.current != null));
     startAudio();
     main.postDelayed(this::watch, 1500);
     Backend.http
@@ -61,13 +65,11 @@ final class LiveSession extends WebSocketListener {
                   Backend.request("DELETE", path, null);
                   return;
                 }
-                ws =
-                    Backend.http.newWebSocket(
-                        new Request.Builder()
+                var request = new Request.Builder()
                             .url(BuildConfig.API_ORIGIN + path + "/stream")
-                            .header("Authorization", "Bearer " + session.getString("stream_token"))
-                            .build(),
-                        this);
+                            .header("Authorization", "Bearer " + session.getString("stream_token"));
+                if (trace.enabled()) request.header("X-Sangi-Diagnostic", trace.id);
+                ws = Backend.http.newWebSocket(request.build(), this);
                 if (closed.get()) ws.cancel();
               } catch (Exception ex) {
                 String reason = ex.getMessage();
@@ -92,11 +94,13 @@ final class LiveSession extends WebSocketListener {
     try {
       var packet = new JSONObject(message);
       switch (packet.getString("type")) {
+        case "diagnostic" -> trace.event(packet.getString("event"), packet.getJSONObject("detail"));
         case "ready" ->
             main.post(
                 () -> {
                   if (!ready && !closed.get()) {
                     ready = true;
+                    trace.event("voice_ready", json());
                     owner.caption = LISTENING;
                     Log.i(TAG, "Gemini Live connected");
                   }
@@ -105,7 +109,10 @@ final class LiveSession extends WebSocketListener {
           if (!heardUser) Log.i(TAG, "Gemini detected input speech");
           heardUser = true;
         });
-        case "interrupt" -> flushAudio();
+        case "interrupt" -> {
+          trace.event("playback_interrupted", json());
+          flushAudio();
+        }
         case "audio" -> {
           if (!audioQueue.offer(Base64.decode(packet.getString("data"), Base64.DEFAULT)))
             fail("Audio playback couldn’t keep up. Restart the session.");
@@ -184,6 +191,7 @@ final class LiveSession extends WebSocketListener {
                   }
                 }
                 rec.startRecording();
+                trace.event("microphone_started", json("echoCancellation", echoEnabled));
                 Log.i(TAG, "Microphone started, echo cancellation=" + echoEnabled);
                 byte[] buf = new byte[1280]; // 40 ms at 16 kHz.
                 ArrayDeque<byte[]> connecting = new ArrayDeque<>();
@@ -259,18 +267,21 @@ final class LiveSession extends WebSocketListener {
                   if (!loggedPlayback && track.getPlaybackHeadPosition() > 0) {
                     Log.i(TAG, "Gemini audio played on Android output");
                     loggedPlayback = true;
+                    trace.event("first_audio_played", json());
                   }
                   byte[] data = audioQueue.poll(150, TimeUnit.MILLISECONDS);
                   if (data == null) {
                     if (speaking && SystemClock.elapsedRealtime() >= playbackUntil) {
                       speaking = false;
                       owner.caption = LISTENING;
+                      trace.event("playback_finished", json());
                     }
                     continue;
                   }
                   if (!speaking) {
                     speaking = true;
                     owner.caption = "Sangi is speaking";
+                    trace.event("playback_started", json());
                     Log.i(TAG, "Gemini reply audio received");
                   }
                   playbackUntil = SystemClock.elapsedRealtime() + data.length / 48 + 220;
@@ -311,10 +322,13 @@ final class LiveSession extends WebSocketListener {
   }
 
   public void onFailure(WebSocket w, Throwable e, Response r) {
+    if (!closed.get()) trace.event("socket_error", json("exception", e.getClass().getSimpleName(),
+        "httpStatus", r == null ? 0 : r.code()));
     fail("Sangi’s server disconnected. Check your connection and try again.");
   }
 
   public void onClosing(WebSocket w, int code, String reason) {
+    if (!closed.get()) trace.event("socket_closed", json("code", code));
     w.close(code, null);
     fail("Voice session ended. Tap the microphone to talk again.");
   }
@@ -323,6 +337,7 @@ final class LiveSession extends WebSocketListener {
     main.post(
         () -> {
           if (!closed.get()) {
+            endReason = msg;
             Log.w(TAG, msg);
             flow.prefs.edit().putString("voiceNotice", msg).apply();
             flow.message(msg);
@@ -333,6 +348,7 @@ final class LiveSession extends WebSocketListener {
 
   void close() {
     if (!closed.compareAndSet(false, true)) return;
+    trace.event("session_end", json("reason", endReason, "rideState", flow.stage.name()));
     flow.pause();
     audioQueue.clear();
     if (ws != null) ws.close(1000, "Session ended");
