@@ -158,6 +158,33 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(refreshed["state"], "choose_vehicle")
         self.assertEqual(refreshed["fares"], {"Auto": "₹100"})
 
+    async def test_correction_preserves_pickup_and_invalidates_the_previous_choice(self):
+        async def device(command, args):
+            self.assertEqual((command, args), ("resume_destination", {"address": "Airport", "editDestination": True}))
+            return {"ok": True, "options": ["International Airport · Terminal 2"]}
+
+        self.ride.execute = device
+        self.ride.confirmed_pickup = "Park Gate"
+        for state in ("choose_destination", "review"):
+            old = self.ride.ask(state)["ticket"]
+            self.ride.reply = "Nahi, airport hai"
+            result = await self.ride.handle("search_destination", {"address": "Airport", "use_current_pickup": True})
+            self.assertEqual(result["state"], "choose_destination")
+            self.assertEqual(self.ride.confirmed_pickup, "Park Gate")
+            self.assertNotEqual(old, result["ticket"])
+            self.assertFalse((await self.ride.handle("book_ride", {"ticket": old}))["ok"])
+
+    async def test_stale_displayed_workplace_is_never_offered_for_airport(self):
+        async def device(command, args):
+            return {"ok": True, "alreadyDisplayed": True, "options": ["Old workspace"]}
+
+        self.ride.execute = device
+        self.ride.confirmed_pickup, self.ride.destination_query = "Park Gate", "Airport"
+        result = await self.ride.search_drop("resume_destination")
+        self.assertFalse(result["ok"])
+        self.assertNotIn("options", result)
+        self.assertEqual(self.ride.state, "resume_destination")
+
     async def test_spoken_pickup_resumes_destination_and_checks_pickup_at_fare(self):
         actions = []
         address = "Station · East gate"
@@ -211,6 +238,7 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
 
         self.ride.execute = device
         for initial in (True, False):
+            self.ride.reset()  # Each variant starts a separate ride.
             self.actions.clear()
             self.ride.reply = "मुझे संग्रहालय जाना है"
             result = await self.ride.handle("search_destination", {

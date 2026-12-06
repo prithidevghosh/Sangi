@@ -149,10 +149,12 @@ class Ride:
             return self.need_pickup("Uber did not show a clear pickup match. Ask for a nearby landmark.")
         return self.choices(result, "pickup")
 
-    async def search_drop(self, command, current=False):
+    async def search_drop(self, command, current=False, edit=False):
         if command == "resume_destination":
             self.state = "resume_destination"
         args = {"address": self.destination_query}
+        if edit:
+            args["editDestination"] = True
         if current:
             args["forcePickup"] = True
         result = await self.execute(command, args)
@@ -162,6 +164,13 @@ class Ride:
             return self.need_pickup("Ask where to pick the rider up. Wait for their answer, then call search_pickup.")
         if current and result.get("ok"):
             return error("Update Sangi on this phone to use current-location pickup.")
+        if result.get("alreadyDisplayed"):
+            # Older phone builds may return the open trip even when the request changed.
+            options = result.get("options")
+            if edit or not labels(options, 1) or normalize(self.destination_query) not in {
+                normalize(options[0]), normalize(options[0].split(" · ", 1)[0])
+            }:
+                return error("The Uber screen still shows the previous drop-off. Open the drop-off editor to search for the requested destination.")
         choices = self.choices(result, "destination")
         if choices.get("ok") and result.get("alreadyDisplayed"):
             choices["instruction"] = "Uber already shows this drop-off. Read it aloud and ask if it is the destination they want before checking fares."
@@ -252,10 +261,28 @@ class Ride:
             address = args.get("address")
             if not isinstance(address, str) or not 2 <= len(address.strip()) <= 220:
                 return error("Ask for a more specific address.")
-            if self.state == "resume_destination":
+            if self.state in {"need_pickup", "choose_pickup"}:
+                # A more specific destination can arrive while a pickup question is pending.
                 self.destination_query = address.strip()
                 self.fare_only = self.fare_only or args.get("fare_only") is True
-                return await self.search_drop("resume_destination")
+                if self.state == "choose_pickup":
+                    return self.choices({"ok": True, "options": self.options}, "pickup")
+                if current:
+                    return await self.pickup_matches(current=True)
+                return self.need_pickup("The destination has been updated. Ask where to pick the rider up.")
+            if self.confirmed_pickup and self.state in {
+                "resume_destination", "choose_destination", "fare_lookup", "choose_vehicle", "review"
+            }:
+                self.reset()
+                self.destination_query = address.strip()
+                self.fare_only = self.fare_only or args.get("fare_only") is True
+                self.trip_destination = ""
+                self.fares = {}
+                self.quote = {}
+                self.can_list_fares = False
+                if args.get("vehicle"):
+                    self.vehicle = str(args["vehicle"]).strip()
+                return await self.search_drop("resume_destination", edit=True)
             self.reset()
             self.fare_only = args.get("fare_only") is True
             self.vehicle = str(args.get("vehicle", "")).strip()

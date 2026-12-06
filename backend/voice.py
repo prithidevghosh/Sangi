@@ -24,7 +24,7 @@ FARE_TOOLS = {"search_destination", "confirm_pickup", "confirm_destination", "li
 
 TRACE_FIELDS = {
     "address", "pickup", "destination", "number", "options", "vehicle", "fare",
-    "waitingFor", "pickupKept", "canListFares", "fare_only", "fares", "products", "pickupRequired", "state", "message", "ok", "noTap", "changedFare",
+    "editDestination", "alreadyDisplayed", "waitingFor", "pickupKept", "canListFares", "fare_only", "fares", "products", "pickupRequired", "state", "message", "ok", "noTap", "changedFare",
     "forcePickup", "use_current_pickup", "available", "instruction", "city", "timezone", "country_code", "region",
 }
 
