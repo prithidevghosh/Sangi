@@ -17,6 +17,7 @@ from websockets.exceptions import WebSocketException
 from .api import Reconciliation
 from .vertex import VertexLive
 from .voice import VoiceSession
+from .whatsapp_review import register_review
 from .message_safety import register_message_safety
 
 PROJECT = os.environ["GOOGLE_CLOUD_PROJECT"]
@@ -42,6 +43,7 @@ def owner(credentials=Depends(auth)):
 
 
 register_message_safety(app, owner)
+register_review(app, owner, vertex.model, vertex.access_token)
 
 
 class Activation(BaseModel):
