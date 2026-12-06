@@ -12,11 +12,13 @@ const ink = '#1e3251';
 const apricot = '#fde2c2';
 const ivory = '#fff9ef';
 
-function SpeakerGrille() {
-  return <View style={styles.grille} importantForAccessibility="no-hide-descendants">
-    {[24, 36, 42, 36, 24].map((width, index) =>
-      <View key={index} style={[styles.slot, {width}]} />
-    )}
+function DialSymbol({active}) {
+  if (active) return <View style={styles.stopMark} />;
+  return <View style={styles.micMark}>
+    <View style={styles.micBody}>
+      <View style={styles.micCut} /><View style={styles.micCut} />
+    </View>
+    <View style={styles.micYoke} /><View style={styles.micStem} /><View style={styles.micFoot} />
   </View>;
 }
 
@@ -31,10 +33,10 @@ function VoiceDial({active, disabled, label, onPress, detail}) {
   }, []);
   useEffect(() => {
     if (!active || reduceMotion) return;
-    const animation = Animated.loop(Animated.sequence([
+    const animation = Animated.sequence([
       Animated.timing(pulse, {toValue: 1, duration: 1150, useNativeDriver: true}),
       Animated.timing(pulse, {toValue: 0, duration: 1150, useNativeDriver: true}),
-    ]));
+    ]);
     animation.start();
     return () => { animation.stop(); pulse.setValue(0); };
   }, [active, reduceMotion, pulse]);
@@ -44,18 +46,17 @@ function VoiceDial({active, disabled, label, onPress, detail}) {
       style={styles.dialButton}>
       {({pressed}) => <>
         <View style={styles.dialRow}>
-          <SpeakerGrille />
           <View style={[styles.touch, pressed && styles.depressed, disabled && styles.disabled]}>
             {active && <Animated.View pointerEvents="none" style={[styles.halo, {
               opacity: pulse.interpolate({inputRange: [0, 1], outputRange: [0.36, 0.1]}),
               transform: [{scale: pulse.interpolate({inputRange: [0, 1], outputRange: [1, 1.12]})}],
             }]} />}
             <Image accessible={false} resizeMode="contain" style={styles.dial}
-              source={{uri: active ? 'sangi_dial_live' : 'sangi_dial'}} />
+              source={require('./assets/voice-dial.png')} />
+            <DialSymbol active={active} />
           </View>
-          <SpeakerGrille />
         </View>
-        <Text style={styles.action}>{label}</Text>
+        <Text style={[styles.action, styles.dialLabel]}>{label}</Text>
       </>}
     </Pressable>
     <Text accessibilityLiveRegion="polite" style={styles.hint}>{detail}</Text>
@@ -186,19 +187,28 @@ const styles = StyleSheet.create({
   gallery: {flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12},
   panel: {backgroundColor: ivory, borderTopLeftRadius: 36, borderTopRightRadius: 36,
     borderColor: '#e7ceac', borderTopWidth: 1, alignItems: 'center', paddingHorizontal: 20,
-    paddingTop: 22, paddingBottom: 26},
+    paddingTop: 24, paddingBottom: 26},
   art: {position: 'absolute', width: '100%', height: '100%'},
   dialButton: {width: '100%', alignItems: 'center'},
   dialRow: {width: '100%', maxWidth: 350, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly'},
-  grille: {width: 44, gap: 4, alignItems: 'center'},
-  slot: {height: 2.5, borderRadius: 2, backgroundColor: '#b6a995', borderBottomWidth: 1, borderBottomColor: '#f2e6d3'},
-  touch: {width: 152, height: 152, borderRadius: 76, alignItems: 'center', justifyContent: 'center'},
+  touch: {width: 118, height: 118, borderRadius: 60, alignItems: 'center', justifyContent: 'center'},
   depressed: {transform: [{translateY: 3}, {scale: .95}]},
   disabled: {opacity: .47},
   dial: {width: '100%', height: '100%'},
-  halo: {position: 'absolute', width: '89%', height: '89%', top: '3%', borderWidth: 3, borderRadius: 100, borderColor: '#357b84'},
+  micMark: {position: 'absolute', width: 40, height: 49, top: 26},
+  micBody: {position: 'absolute', top: 1, left: 12, width: 17, height: 29, borderRadius: 9,
+    backgroundColor: '#ffebc6', paddingTop: 9, gap: 3},
+  micCut: {width: 6, height: 2, backgroundColor: '#273679', borderRadius: 2},
+  micYoke: {position: 'absolute', left: 6, top: 18, width: 29, height: 20,
+    borderBottomLeftRadius: 16, borderBottomRightRadius: 16, borderLeftWidth: 3.6,
+    borderRightWidth: 3.6, borderBottomWidth: 3.6, borderColor: '#ffebc6'},
+  micStem: {position: 'absolute', left: 18.5, top: 35, width: 4, height: 9, backgroundColor: '#ffebc6'},
+  micFoot: {position: 'absolute', left: 12, top: 43, width: 17, height: 3.5, borderRadius: 2, backgroundColor: '#ffebc6'},
+  stopMark: {position: 'absolute', top: 40, width: 27, height: 27, borderRadius: 5, backgroundColor: '#ffebc6'},
+  halo: {position: 'absolute', width: '99%', height: '99%', top: '0%', borderWidth: 3, borderRadius: 100, borderColor: '#c98723'},
   action: {fontFamily: 'SanghiSerif', fontSize: 39, letterSpacing: -.85,
     includeFontPadding: false, color: ink, textAlign: 'center'},
+  dialLabel: {marginTop: 8},
   hint: {fontSize: 17, lineHeight: 25, color: '#4c5661', textAlign: 'center', marginTop: 5, maxWidth: 420},
   activation: {width: '100%', maxWidth: 400, alignItems: 'center'},
   input: {alignSelf: 'stretch', minHeight: 54, fontSize: 17, color: ink, backgroundColor: '#fffdf8',
