@@ -32,6 +32,7 @@ SCENARIOS = (
     "success",
     "youtube_to_uber",
     "ac_booking",
+    "bike_booking",
     "duplicate_fare_header",
     "visible_fares_unbound",
     "fare_change",
@@ -217,8 +218,9 @@ def prepare(case, first):
     # Set the isolated fixture's starting conditions before its first Activity opens.
     # Android can discard launch extras when another task quickly becomes foreground.
     flags = {
-        "acBooking": case in {"ac_booking", "duplicate_fare_header", "visible_fares_unbound"},
-        "duplicateHeader": case in {"duplicate_fare_header", "visible_fares_unbound"},
+        "bikeBooking": case == "bike_booking",
+        "acBooking": case in {"ac_booking", "bike_booking", "duplicate_fare_header", "visible_fares_unbound"},
+        "duplicateHeader": case in {"bike_booking", "duplicate_fare_header", "visible_fares_unbound"},
         "hideFareRoute": case == "visible_fares_unbound",
         "refinedPickup": case in {"pickup_pin_change", "pickup_pin_decline"},
         "nestedHome": case == "nested_home_pickup",
@@ -543,15 +545,18 @@ async def exercise(ws, case):
         refused = await tool("book_ride", {"ticket": options["ticket"]}, "unbound-booking")
         assert not refused["ok"] and counts() == 0, refused
         return received
-    if case in {"ac_booking", "duplicate_fare_header"}:
+    if case in {"ac_booking", "duplicate_fare_header", "bike_booking"}:
         assert quote["state"] == "choose_vehicle", quote
         await spoken_question()
         await send({"serverContent":{"modelTurn":{"parts":[{"inlineData":{
             "mimeType":"audio/pcm;rate=24000","data":base64.b64encode(bytes(96000)).decode()}}]}}})
         await asyncio.sleep(0.12)
         await send({"serverContent":{"interrupted":True}})
-        await user("Uber Go AC बुक कर दो")
-        quote = await tool("choose_ride_vehicle", {"ticket":quote["ticket"], "vehicle":"Uber Go AC"}, "ac")
+        bike = case == "bike_booking"
+        await user("Bike Saver book kar do bas." if bike else "Uber Go AC बुक कर दो")
+        quote = await tool("choose_ride_vehicle", {"ticket": quote["ticket"], "vehicle": "bike" if bike else "Uber Go AC"}, "vehicle")
+        if bike:
+            assert quote["vehicle"] == "Bike Saver" and counts() == 0, quote
     if case == "fare_retry":
         assert not quote["ok"] and counts() == 0, quote
         shell("am", "broadcast", "-a", FIX + ".CHANGE", "-p", FIX, "--ez", "faresReady", "true")
@@ -581,7 +586,7 @@ async def exercise(ws, case):
         return received
     assert (
         quote["state"] == "review"
-        and quote["fare"] == "₹184"
+        and quote["fare"] == ("₹136.73" if case == "bike_booking" else "₹184")
         and ("North Gate" if case == "duplicate_fare_header" else "South Gate") in quote["destination"]
     ), quote
     if case in {"current_location_off", "current_location_fix", "current_location_fused"}:
@@ -616,7 +621,7 @@ async def exercise(ws, case):
         await spoken_question()
         await user("हां, कर दीजिए।")
     else:
-        await user("हाँ")
+        await user("Book the bike" if case == "bike_booking" else "हाँ")
     if case == "youtube_to_uber":
         shell("am", "start", "-W", "-n", FIX + "/.FocusInterruption")
         await asyncio.sleep(0.8)

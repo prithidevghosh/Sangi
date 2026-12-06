@@ -15,7 +15,7 @@ public final class Fixture extends Activity {
   LinearLayout page, results;
   String query = "", chosen = "", product = "Uber Go", state = "home";
   int price = 184;
-  boolean acBooking, duplicateHeader, hideFareRoute;
+  boolean acBooking, bikeBooking, duplicateHeader, hideFareRoute;
   boolean compareFares, loadingFares, needsBranch, dropAlreadySet, staleAirport;
   boolean refinedPickup;
   String pinStreet = "Lake Road";
@@ -60,6 +60,7 @@ public final class Fixture extends Activity {
     loadingFares = flags.getBoolean("loadingFares", false);
     compareFares = flags.getBoolean("compareFares", false);
     if (compareFares) product = "Auto";
+    bikeBooking = flags.getBoolean("bikeBooking", false);
     acBooking = flags.getBoolean("acBooking", false);
     duplicateHeader = flags.getBoolean("duplicateHeader", false);
     hideFareRoute = flags.getBoolean("hideFareRoute", false);
@@ -242,9 +243,10 @@ public final class Fixture extends Activity {
       list.setOrientation(1);
       list.setId(R.id.order_selection_order_list);
       page.addView(list);
-      for (String name : new String[]{"Uber Go AC", "Non AC Saver"}) {
+      String requested = bikeBooking ? "Bike Saver" : "Uber Go AC";
+      for (String name : new String[]{requested, "Non AC Saver"}) {
         var row = new Button(this);
-        String cost = name.equals("Uber Go AC") ? "₹184" : "₹170";
+        String cost = name.equals(requested) ? (bikeBooking ? "₹136.73" : "₹184") : "₹170";
         row.setContentDescription((name.equals(product) ? "Selected, " : "") + name + ", Fare " + cost + ", 3 minutes");
         row.setOnClickListener(v -> { product = name; quote(); });
         list.addView(row);
