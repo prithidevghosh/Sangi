@@ -35,19 +35,24 @@ def exercise(serial):
     assert texts["Talk to Sangi"].get("clickable") == "true"
     # Sample the outside margin beside the title and the centre of the cream
     # voice panel's left margin. This also catches the legacy flat layout.
-    raw = adb("exec-out", "screencap")
-    width, height, fmt = struct.unpack_from("<III", raw)
-    assert fmt in (1, 2), fmt
-    header = len(raw) - width * height * 4
-    assert header in (12, 16), header
+    def pixels():
+        raw = adb("exec-out", "screencap")
+        width, height, fmt = struct.unpack_from("<III", raw)
+        header = len(raw) - width * height * 4
+        assert fmt in (1, 2) and header in (12, 16), (fmt, header)
 
-    def margin(label):
-        _, top, _, bottom = bounds(texts[label])
-        pos = header + (width * ((bottom + top) // 2) + width // 25) * 4
-        return tuple(raw[pos:pos+3])
+        def pixel(x, y):
+            pos = header + (width * y + x) * 4
+            return tuple(raw[pos:pos+3])
+        return width, pixel
 
-    assert margin("Sangi") == (253, 226, 194), margin("Sangi")
-    assert margin("Talk to Sangi") == (255, 249, 239), margin("Talk to Sangi")
+    def middle(node):
+        _, top, _, bottom = bounds(node)
+        return (bottom + top) // 2
+
+    width, pixel = pixels()
+    assert pixel(width // 25, middle(texts["Sangi"])) == (253, 226, 194)
+    assert pixel(width // 25, middle(texts["Talk to Sangi"])) == (255, 249, 239)
     left, top, right, bottom = bounds(texts["Settings"])
     adb("shell", "input", "tap", str((left + right)//2), str((top + bottom)//2))
     time.sleep(.35)
@@ -57,7 +62,23 @@ def exercise(serial):
     assert any(n.get("content-desc") == "Manage app access in Android" for n in settings)
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     assert any(n.get("text") == "Talk to Sangi" for n in nodes())
-    print("PASS native companion home colors, voice action, styled Settings and back navigation.")
+    # Follow first-run navigation. An unillustrated system form used to appear here.
+    adb("shell", "pm", "clear", pkg)
+    adb("shell", "am", "start", "-W", "-n", pkg + "/in.sanghi.ride.Home")
+    join = next(n for n in nodes() if n.get("text") == "Join a family" and n.get("clickable") == "true")
+    left, top, right, bottom = bounds(join)
+    adb("shell", "input", "tap", str((left + right)//2), str((top + bottom)//2))
+    family = {n.get("text"): n for n in nodes()}
+    for label in ("Sangi", "Join a family", "Scan QR code", "Enter code"):
+        assert label in family, (label, family.keys())
+    width, pixel = pixels()
+    title_y = middle(family["Join a family"])
+    assert pixel(width // 25, title_y) == (253, 226, 194)
+    assert pixel(width // 25, middle(family["Scan QR code"])) == (255, 249, 239)
+    # The family print beside the title must contain illustration detail.
+    print_colors = {pixel(x, title_y) for x in range(width * 68 // 100, width * 90 // 100, 3)}
+    assert len(print_colors) > 12, "Family album illustration is missing"
+    print("PASS native home, Settings, family artwork, paper surfaces and invite actions.")
 
 
 if __name__ == "__main__":
