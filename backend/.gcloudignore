@@ -6,3 +6,4 @@
 !Dockerfile
 
 !unverified_*.pcm.gz
+!destination_*.pcm.gz

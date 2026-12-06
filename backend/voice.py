@@ -12,7 +12,8 @@ from pathlib import Path
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 from .information import current_date, current_weather
-from .rides import Ride, error
+from .rides import Ride, error, normalize
+from .reply_mode import BEGIN_REPLY, GREETINGS, SENSITIVE
 from .speech_guard import Evidence, inspect_speech
 from .youtube import YOUTUBE_DECLARATION, youtube
 from .message_safety import MESSAGE_TOOL, assess_spoken_message
@@ -23,7 +24,7 @@ SETUP = json.loads(Path(__file__).with_name("gemini_setup.json").read_text())
 CALL_INDICATORS = ("share_code", "remote_access", "threatened_payment", "money_lost", "payment", "otp_notice")
 SAFETY_TOOLS = {"assess_message", "check_recent_call"}
 SETUP["setup"]["tools"][0]["functionDeclarations"].extend([
-    YOUTUBE_DECLARATION, MESSAGE_TOOL, {
+    YOUTUBE_DECLARATION, MESSAGE_TOOL, BEGIN_REPLY, {
         "name": "check_recent_call",
         "description": "Read the most recent on-device call-screening or touch checklist observation. "
                        "No call audio or caller identity is provided. Use when asked about a suspicious call. "
@@ -69,6 +70,9 @@ class VoiceSession:
         self.rider_trace = ""
         self.safety_turn = False
         self.media_may_be_playing = False
+        self.action_context = False
+        self.chat_stream = self.local_question = self.direct_audio = False
+        self.last_input_at = 0.0
         self.pending = {}
         self.completed = {}
         self.worker = None
@@ -94,6 +98,8 @@ class VoiceSession:
             await self.phone.send_json({"type": "diagnostic", "event": event, "detail": detail})
 
     async def command(self, name, args):
+        self.action_context = True
+        self.chat_stream = False
         self.evidence.dispatch(name)
         previous_media_state = self.media_may_be_playing
         if name == "youtube" and args.get("action") in {"play", "choose", "resume", "next", "previous"}:
@@ -127,13 +133,47 @@ class VoiceSession:
         finally:
             self.pending.pop(ident, None)
 
+    def idle_for_chat(self):
+        return (not self.action_context and not self.safety_turn and not self.repairing
+                and self.ride.state == "idle" and not self.ride.ticket and not self.pending
+                and self.evidence.status == "unknown" and not self.trip_watch)
+
+    async def begin_reply(self, args):
+        heard = self.ride.reply.strip()
+        if not self.idle_for_chat() or not heard:
+            return error("Use the latest verified result or ask a clarifying question.")
+        kind = args.get("kind")
+        if kind == "chat" and not SENSITIVE.search(heard):
+            self.chat_stream = True
+            return {"ok": True, "instruction": "Answer the ordinary conversation now, in their language."}
+        if kind == "ask_destination":
+            lang = str(args.get("language", "")).lower().split("-")[0]
+            if lang in {"en", "hi"}:
+                # This fixed question can never assert a price, charge or booking.
+                self.local_question = True
+                self.chat_stream = False
+                self.ride.reply = ""
+                pcm = gzip.decompress(Path(__file__).with_name("destination_" + lang + ".pcm.gz").read_bytes())
+                await self.play(pcm)
+                await self.trace("transcript", speaker="sangi", text="आपको कहाँ जाना है?" if lang == "hi" else "Where would you like to go?")
+                await self.trace("reply_timing", path="destination_question", elapsedMs=self.input_elapsed())
+                await self.trace("turn_complete", state=self.ride.state)
+                return {"ok": True, "instruction": "The device has asked where to go. Wait silently for the answer."}
+            return {"ok": True, "instruction": "Ask where the rider wants to go now in the language they spoke."}
+        return error("Use the appropriate tool or answer from verified evidence.")
+
+    def input_elapsed(self):
+        return round((time.monotonic() - self.last_input_at) * 1000) if self.last_input_at else None
+
     async def call(self, fc):
         ident, name = fc["id"], fc["name"]
         try:
             args = fc.get("args", {})
             await self.trace("tool_call", tool=name, callId=ident, state=self.ride.state,
                              armed=self.ride.armed, heardReply=bool(self.ride.reply.strip()), args={} if self.safety_turn or name in SAFETY_TOOLS else trace_fields(args))
-            if self.safety_turn and name not in SAFETY_TOOLS and name != "stop_task":
+            if name == "begin_reply":
+                reply = await self.begin_reply(args)
+            elif self.safety_turn and name not in SAFETY_TOOLS and name != "stop_task":
                 reply = error("This is a safety check. Wait for the person to ask for a separate task.")
             elif self.media_may_be_playing and name in FARE_TOOLS and name != "ride_status":
                 reply = error("Pause YouTube before starting a ride. Ask me to pause the video, then ask for your ride again.")
@@ -252,7 +292,8 @@ class VoiceSession:
             return
 
     async def respond(self, ident, name, result):
-        self.evidence.tool_result(name, result)
+        if name != "begin_reply":
+            self.evidence.tool_result(name, result)
         await self.trace("tool_result", tool=name, callId=ident, state=self.ride.state, result=trace_fields(result))
         await self.google.send(
             json.dumps(
@@ -329,11 +370,14 @@ class VoiceSession:
 
     async def deliver(self, pcm, words, ticket, version):
         facts = self.evidence.snapshot(self.ride.state)
+        started = time.monotonic()
         try:
             async with asyncio.timeout(12):
                 allowed, question = await self.inspect_speech(self.model, self.token, words, pcm, facts)
         except TimeoutError:
             allowed, question = False, "none"
+        await self.trace("reply_timing", path="verified", verifierMs=round((time.monotonic()-started)*1000),
+                         elapsedMs=self.input_elapsed(), allowed=allowed)
         if version != self.evidence.version or ticket != self.ride.ticket:
             await self.trace("speech_superseded")
             return
@@ -399,6 +443,8 @@ class VoiceSession:
             # Only audible, checked output can arm a paid-action ticket.
             self.ride.listen({k: content[k] for k in ("inputTranscription", "interrupted") if k in content})
             if rider:
+                self.last_input_at = time.monotonic()
+                self.chat_stream = self.local_question = self.direct_audio = False
                 self.last_rider_words = (self.last_rider_words + rider)[-180:]
                 self.safety_turn = False
                 if self.diagnostic_id:
@@ -408,14 +454,33 @@ class VoiceSession:
                 await self.phone.send_json({"type": "interrupt"})
             if msg.get("goAway"):
                 await self.trace("provider_go_away", timeLeft=msg["goAway"].get("timeLeft"))
+            calls = msg.get("toolCall", {}).get("functionCalls", [])
+            if self.local_question and not rider:
+                # The rider already heard the server-owned question. A model echo
+                # must neither play nor dispatch a subsequent phone operation.
+                for fc in calls:
+                    await self.respond(fc["id"], fc["name"], error("Wait for the person to answer the destination question.", busy=True))
+                calls = []
+            elif any(fc.get("name") != "begin_reply" for fc in calls):
+                self.action_context = True
+                self.chat_stream = False
+            elif self.idle_for_chat() and normalize(self.ride.reply) in GREETINGS:
+                self.chat_stream = True
+
             self.output_words += content.get("outputTranscription", {}).get("text", "")
             for part in content.get("modelTurn", {}).get("parts", []):
                 blob = part.get("inlineData", {})
-                if blob.get("mimeType", "").startswith("audio/"):
+                if not blob.get("mimeType", "").startswith("audio/") or self.local_question:
+                    continue
+                self.clear_fare_speech()
+                if self.chat_stream and self.idle_for_chat():
+                    await self.phone.send_json({"type": "audio", "data": blob["data"]})
+                    if not self.direct_audio:
+                        await self.trace("reply_timing", path="chat_stream", elapsedMs=self.input_elapsed())
+                    self.direct_audio = True
+                else:
                     self.audio_buffer.extend(base64.b64decode(blob["data"], validate=True))
-                    self.clear_fare_speech()
-            calls = msg.get("toolCall", {}).get("functionCalls", [])
-            if calls or (content.get("turnComplete") and self.audio_buffer):
+            if calls or content.get("turnComplete"):
                 await self.trace_rider_turn(self.safety_turn or any(fc.get("name") in SAFETY_TOOLS for fc in calls))
             if content.get("turnComplete") and self.audio_buffer:
                 self.cancel_repair_timer()
@@ -424,6 +489,12 @@ class VoiceSession:
                 self.delivery = asyncio.create_task(self.deliver(
                     pcm, words, self.ride.ticket, self.evidence.version))
             elif content.get("turnComplete"):
+                if self.direct_audio:
+                    await self.trace("transcript", speaker="sangi", text=self.output_words)
+                    await self.trace("turn_complete", state=self.ride.state)
+                    self.ride.reply = ""
+                    self.speech_complete.set()
+                self.direct_audio = self.chat_stream = False
                 self.output_words = ""
             cancelled = msg.get("toolCallCancellation", {}).get("ids", [])
             for ident in cancelled:
@@ -518,6 +589,8 @@ class VoiceSession:
                                                     self.diagnostic_id, reason, self.ride.state)
 
     async def _stream(self):
+        if self.ride.store is not None:
+            self.action_context = await asyncio.to_thread(self.ride.store.pending, self.ride.device)
         async with connect(
             self.provider,
             additional_headers={"Authorization": f"Bearer {self.token}"},

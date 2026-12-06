@@ -1,0 +1,56 @@
+import json
+import unittest
+from unittest.mock import AsyncMock
+
+from backend.voice import VoiceSession
+
+
+class ReplyLatencyTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.session = VoiceSession(AsyncMock(), "", "", "", "fixture", None)
+        self.session.google = AsyncMock()
+        self.session.inspect_speech = AsyncMock(return_value=(False, "none"))
+
+    async def stream(self, *content):
+        self.session.google.__aiter__.return_value = [json.dumps({"serverContent": x}) for x in content]
+        await self.session.from_google()
+
+    def frames(self):
+        return [c.args[0] for c in self.session.phone.send_json.await_args_list if c.args[0]["type"] == "audio"]
+
+    async def test_hindi_greeting_plays_first_chunk_before_turn_complete(self):
+        await self.stream({"inputTranscription": {"text": "संगी कैसी हो?"}},
+                          {"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "AAA="}}]}})
+        self.assertEqual(len(self.frames()), 1)
+        self.session.inspect_speech.assert_not_awaited()
+        self.assertFalse(self.session.ride.armed)
+
+    async def test_other_languages_can_stream_after_conversation_intent(self):
+        self.session.ride.reply = "Explícame el arco iris"
+        self.assertTrue((await self.session.begin_reply({"kind": "chat", "language": "es"}))["ok"])
+        await self.stream({"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "AAA="}}]}})
+        self.assertEqual(len(self.frames()), 1)
+
+    async def test_past_action_or_sensitive_status_cannot_enable_chat(self):
+        self.session.ride.reply = "Is the booking pending?"
+        self.assertFalse((await self.session.begin_reply({"kind": "chat"}))["ok"])
+        self.session.action_context = True
+        await self.stream({"inputTranscription": {"text": "hello"}},
+                          {"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "AAA="}}]}})
+        self.assertFalse(self.frames())
+        self.assertTrue(self.session.audio_buffer)
+
+    async def test_cached_question_plays_once_and_never_authorizes_booking(self):
+        self.session.ride.reply = "राइड बुक कर दोगे?"
+        self.assertTrue((await self.session.begin_reply({"kind": "ask_destination", "language": "hi-IN"}))["ok"])
+        count = len(self.frames())
+        self.assertGreater(count, 0)
+        await self.stream({"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "AAA="}}]},
+                           "turnComplete": True})
+        self.assertEqual(len(self.frames()), count)
+        self.session.inspect_speech.assert_not_awaited()
+        self.assertFalse(self.session.ride.armed)
+        self.assertFalse(self.session.ride.ticket)
+        await self.stream({"inputTranscription": {"text": "Airport"}})
+        self.assertFalse(self.session.local_question)
+        self.assertEqual(self.session.ride.reply, "Airport")

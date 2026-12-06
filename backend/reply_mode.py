@@ -1,0 +1,28 @@
+"""Decide when a voice turn can take the conversational playback path."""
+import re
+from .rides import normalize
+
+# Greetings can stream on the very first audio frame. Other ordinary topics can
+# be identified by Gemini's begin_reply tool. Neither path grants action approval.
+GREETINGS = {normalize(x) for x in (
+    "hello", "hi", "hey", "hello sangi", "hey sangi", "how are you", "how are you today",
+    "sangi how are you", "how are you sangi", "नमस्ते", "संगी कैसी हो", "संगी कैसे हो",
+    "सांगी कैसी हो", "संगी आप कैसी हैं", "कैसी हो", "नमस्कार", "কেমন আছো", "তুমি কেমন আছো",
+    "வணக்கம்", "నమస్తే", "ਸਤ ਸ੍ਰੀ ਅਕਾਲ", "ನಮಸ್ಕಾರ", "നമസ്കാരം", "નમસ્તે", "नमस्कार संगी",
+)}
+SENSITIVE = re.compile(
+    r"uber|youtube|ride|book|driver|fare|confirm|pendi?ng|status|scam|spam|fraud|call|message|otp|"
+    r"payment|transfer|पासवर्ड|ऑटो|[ऊउ]बर|राइड|बुक|किराया|ड्राइवर|ओटीपी|कॉल|मैसेज|धोख|यूट्यूब|"
+    r"উবার|বুক|ভাড়া|ওটিপি|புக்|ஊபர்|மோசடி|బుక్|మోసం|ಕರೆ|બુક", re.I,
+)
+BEGIN_REPLY = {
+    "name": "begin_reply",
+    "description": "For ordinary conversation, select chat before you answer. For a NEW request "
+                   "to get a ride with no destination, select ask_destination before asking where to go. "
+                   "Use normal action tools for places already supplied, current pickup, video, safety, "
+                   "real-time information or any action/status. Never use chat for these topics.",
+    "parameters": {"type": "OBJECT", "properties": {
+        "kind": {"type": "STRING", "enum": ["chat", "ask_destination"]},
+        "language": {"type": "STRING", "description": "ISO language code of the rider's spoken language."}},
+        "required": ["kind", "language"]},
+}
