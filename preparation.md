@@ -105,7 +105,7 @@ The backend runs one worker. Multiple public workers would need shared lease sto
 
 ## Cost per rider
 
-Uber handles the ride fare in the rider’s own account. Sanghi makes zero Uber API calls. For Gemini 3.1 Flash Live, Google lists a free tier and paid audio rates equivalent to $0.005 per minute of audio input and $0.018 per minute of audio output. Availability and quotas depend on the Google project. [Google’s published Gemini Live prices](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.8-live)
+Uber handles the ride fare in the rider’s own account. Sangi streams audio through Gemini Live on Vertex AI. Model usage is charged to the configured Google Cloud project, and eligible promotional credit is applied by Cloud Billing. [Vertex AI pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing)
 
 For budgeting, assume a ride conversation uses two minutes of billed audio input and one minute of audio output. That gives an illustrative **$0.028 of audio per attempt**, or **$0.28 for ten attempts per user per month**. Text inputs and outputs, turn history, retries and the actual billable usage can change the total. Android microphone frames from the test double do not provide billable Gemini usage. For a measured figure, capture the billing project’s usage for a batch of completed, declined and retried conversations, then divide the incremental cost by both attempts and successfully completed bookings.
 

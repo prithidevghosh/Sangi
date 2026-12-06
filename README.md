@@ -41,11 +41,23 @@ python3 -m venv .venv
 .venv/bin/python tools/configure_backend.py --host "$(ipconfig getifaddr en0)"
 ```
 
-Set **`GEMINI_API_KEY`** in the generated **`.env`** at the repository root. It needs access to `gemini-3.1-flash-live-preview`. The backend reads it when a session starts. Riders only grant Android permissions. Get a key from [Google AI Studio](https://aistudio.google.com/app/apikey).
+### Sign in to Vertex AI on your Mac
+
+Sangi uses Gemini Live native audio through Vertex AI in `us-central1`. In Cloud Billing, verify that the project is linked to the account holding your promotional credit and that Vertex AI usage is eligible. In the project, enable the [Agent Platform API](https://console.cloud.google.com/apis/library/aiplatform.googleapis.com) and the [IAM Service Account Credentials API](https://console.cloud.google.com/apis/library/iamcredentials.googleapis.com).
+
+The service account needs **Agent Platform User** (`roles/aiplatform.user`) on the project. To permit local development as that account, open **IAM & Admin → Service Accounts → sangi-voice → Permissions → Grant access**. Grant your own Google login **Service Account Token Creator** on this service account. Copy the service account email and the project ID from the console.
+
+Install the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) and run the following in the backend terminal. Replace the placeholders with the actual values. The browser sign-in uses your personal Google login and authorizes the SDK to obtain short-lived service account tokens.
 
 ```sh
+export GOOGLE_CLOUD_PROJECT='YOUR_PROJECT_ID'
+export SANGI_SERVICE_ACCOUNT='SERVICE_ACCOUNT_EMAIL'
+gcloud config set project "$GOOGLE_CLOUD_PROJECT"
+gcloud auth application-default login --impersonate-service-account="$SANGI_SERVICE_ACCOUNT"
 .venv/bin/python -m backend.main
 ```
+
+For future terminals, set `GOOGLE_CLOUD_PROJECT` in the root `.env` file. The backend reads local application default credentials and refreshes access tokens automatically. To change region, set `GOOGLE_CLOUD_LOCATION` to a region supporting `gemini-live-2.5-flash-native-audio`. [Local authentication guide](https://docs.cloud.google.com/docs/authentication/set-up-adc-local-dev-environment) · [Model and regional availability](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/2-5-flash-live-api)
 
 Open `https://<Mac-Wi-Fi-IP>:8791/docs` for the OpenAPI reference. The local TLS certificate is under `.sangi-local/cert.pem`. To check readiness with its certificate:
 
