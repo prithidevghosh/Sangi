@@ -48,6 +48,7 @@ jobs:
             python tests/emulator_activation.py --serial "$(adb -e get-serialno)" --tls-dir .sangi-local
             adb -e install -r app/build/outputs/apk/qa/app-qa.apk
             adb -e install -r ride-fixture/build/outputs/apk/debug/ride-fixture-debug.apk
+            python tests/emulator_home.py --serial "$(adb -e get-serialno)"
             python tests/emulator_message_safety.py --serial "$(adb -e get-serialno)"
             python tests/emulator_call.py --serial "$(adb -e get-serialno)"
             python tests/emulator_ride.py --serial "$(adb -e get-serialno)"
