@@ -77,9 +77,15 @@ def install(app, db, device_owner, project, verify=verify_firebase_token, lookup
             claims = verify(credentials.credentials, Request(), audience=project)
         except ValueError:
             raise HTTPException(401, "Please sign in again.") from None
-        return families.document(account_id(claims, project))
+        owner = account_id(claims, project)
+        # Only Firebase's signed phone claim can designate the SMS recipient.
+        ref = contacts.document(owner)
+        if (ref.get().to_dict() or {}).get("phone") != claims["phone_number"]:
+            ref.set({"phone": claims["phone_number"]})
+        return families.document(owner)
 
     families = db.collection("sangi_families")
+    contacts = db.collection("sangi_family_alert_contacts")
     register_signin_route(app, families, lookup_phone or phone_directory(project))
     invites = db.collection("sangi_family_invites")
     devices = db.collection("sangi_family_devices")
@@ -205,9 +211,25 @@ def install(app, db, device_owner, project, verify=verify_firebase_token, lookup
                 raise HTTPException(409, "Family connection changed.")
             member = families.document(link["family"]).collection("members").document(link["member"])
             event = member.collection("activity").document(str(body.id))
-            if not event.get(transaction=tx).exists:
-                tx.create(event, fields)
-        write(db.transaction())
+            existing = event.get(transaction=tx).to_dict()
+            if existing and existing.get("action") != body.action:
+                raise HTTPException(409, "Activity ID is already in use.")
+            if body.action != "whatsapp_fraud":
+                if not existing:
+                    tx.create(event, fields)
+                return True
+            if existing and existing.get("sms") == "queued":
+                return True
+            phone = (contacts.document(link["family"]).get(transaction=tx).to_dict() or {}).get("phone")
+            if phone:
+                key = hashlib.sha256(event.path.encode()).hexdigest()
+                outbox = db.collection("sangi_family_sms").document(key)
+                tx.create(outbox, {"to": phone, "body": "Sangi flagged a likely WhatsApp scam on your linked family member's phone. Please check in with them. See your Sangi family dashboard for details."})
+            tx.set(event, {**fields, "sms": "queued" if phone else "awaiting_registered_number"})
+            return bool(phone)
+        if not write(db.transaction()):
+            # The activity is already visible. WorkManager retries the same ID after sign-in.
+            raise HTTPException(503, "Family alert is waiting for the registered phone.")
         return {"saved": True}
 
     site = Path(__file__).parent / "dashboard" / "dist"
