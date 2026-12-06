@@ -15,7 +15,7 @@ public final class Fixture extends Activity {
   LinearLayout page, results;
   String query = "", chosen = "", product = "Uber Go", state = "home";
   int price = 184;
-  boolean compareFares, loadingFares, needsBranch, dropAlreadySet;
+  boolean compareFares, loadingFares, needsBranch, dropAlreadySet, staleAirport;
   String pickup = "Lake Road Gate 2";
   boolean multi, missingPickup, unknownResult, replaceOptions, submitted;
   final Handler ui = new Handler(Looper.getMainLooper());
@@ -47,6 +47,7 @@ public final class Fixture extends Activity {
           .putBoolean("missingPickup", getIntent().getBooleanExtra("missingPickup", false))
           .putBoolean("unknown", getIntent().getBooleanExtra("unknown", false))
           .commit();
+    staleAirport = flags.getBoolean("staleAirport", false);
     dropAlreadySet = flags.getBoolean("dropAlreadySet", false);
     needsBranch = flags.getBoolean("needsBranch", false);
     loadingFares = flags.getBoolean("loadingFares", false);
@@ -116,6 +117,12 @@ public final class Fixture extends Activity {
             ui.postDelayed(() -> suggest(), 350);
           }
         });
+    if (staleAirport && !chosen.isBlank()) input.setText(chosen.split(" · ", 2)[0]);
+  }
+
+  @Override public void onBackPressed() {
+    if (staleAirport && state.equals("quote")) search();
+    else super.onBackPressed();
   }
 
   void editPickup() {
@@ -142,7 +149,7 @@ public final class Fixture extends Activity {
         row.setOnClickListener(v -> {
           pickup = name;
           if (dropAlreadySet) {
-            chosen = "Blue Peacock Library · Central branch";
+            chosen = staleAirport ? "Previous Workspace" : "Blue Peacock Library · Central branch";
             quote();
           } else search();
         });
@@ -154,8 +161,12 @@ public final class Fixture extends Activity {
   void suggest() {
     results.removeAllViews();
     if (query.isBlank() || (needsBranch && !query.contains("Branch"))) return;
-    for (String branch : new String[] {"North Gate", "South Gate"}) {
-      String label = query + " · " + (replaceOptions ? "Revised " : "") + branch + ", Bengaluru";
+    boolean airport = staleAirport && query.contains("Airport");
+    String[] branches = airport ? new String[]{"Terminal 1", "Terminal 2"} : new String[]{"North Gate", "South Gate"};
+    for (String branch : branches) {
+      if (airport && query.contains("Terminal 1") && !branch.equals("Terminal 1")) continue;
+      String title = airport ? "Kempegowda International Airport" : query;
+      String label = title + " · " + (replaceOptions ? "Revised " : "") + branch + ", Bengaluru";
       Button row = new Button(this);
       row.setId(View.generateViewId());
       row.setAllCaps(false);
@@ -199,6 +210,10 @@ public final class Fixture extends Activity {
     state = "quote";
     base();
     route();
+    if (staleAirport && chosen.equals("Previous Workspace")) {
+      text("Choose a ride");
+      button(pickup + " to " + chosen, v -> search());
+    }
     if (loadingFares) { text("Finding rides"); return; }
     if (compareFares) fareList();
     else for (String p : new String[] {"Uber Go", "Uber Auto"}) {

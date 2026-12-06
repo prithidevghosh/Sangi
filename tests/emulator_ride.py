@@ -29,6 +29,7 @@ SCENARIOS = (
     "fare_retry",
     "fare_during_dropoff",
     "fare_already_open",
+    "replace_stale_dropoff",
     "wrong_address",
     "decline",
     "missing_pickup",
@@ -166,7 +167,8 @@ def prepare(case, first):
         "compareFares": case in {"compare_fares", "fare_retry"},
         "loadingFares": case == "fare_retry",
         "needsBranch": case == "fare_during_dropoff",
-        "dropAlreadySet": case == "fare_already_open",
+        "dropAlreadySet": case in {"fare_already_open", "replace_stale_dropoff"},
+        "staleAirport": case == "replace_stale_dropoff",
         "missingPickup": case == "missing_pickup",
         "unknown": case == "uncertain",
     }
@@ -259,7 +261,7 @@ async def exercise(ws, case):
         assert counts() == 1
         return received
 
-    if case in {"current_location_off", "current_location_fix", "fare_during_dropoff", "fare_already_open"}:
+    if case in {"current_location_off", "current_location_fix", "fare_during_dropoff", "fare_already_open", "replace_stale_dropoff"}:
         old_mode = shell("settings", "get", "secure", "location_mode")
         location_on = case == "current_location_fix"
         shell("cmd", "location", "set-location-enabled", str(location_on).lower())
@@ -282,8 +284,9 @@ async def exercise(ws, case):
                 opened = await tool("start_current_pickup", {}, "open")
                 assert opened["state"] == "need_destination_from_here", opened
                 await spoken_question()
-                await user("Blue Peacock Library")
-                search = {"address": "Blue Peacock Library"}
+                destination = "Airport" if case == "replace_stale_dropoff" else "Blue Peacock Library"
+                await user(destination)
+                search = {"address": destination}
             prompt = await tool("search_destination", search, "current")
             if prompt["state"] == "need_pickup":
                 # Stock AOSP has GPS but no system geocoder.
@@ -319,6 +322,31 @@ async def exercise(ws, case):
                 assert counts() == 0
                 return received
             options = await tool("confirm_pickup", pick_args, "confirm")
+            if case == "replace_stale_dropoff":
+                for expected in ("Airport", "Bengaluru International Airport"):
+                    assert options["state"] == "choose_destination" and options["options"] == [
+                        "Kempegowda International Airport · Terminal 1, Bengaluru",
+                        "Kempegowda International Airport · Terminal 2, Bengaluru",
+                    ], options
+                    await spoken_question()
+                    if expected == "Airport":
+                        await user("Nahi, Bengaluru International Airport")
+                        options = await tool("search_destination", {"address": "Bengaluru International Airport",
+                                             "use_current_pickup": True}, "correct-drop")
+                await user("second one")
+                review = await tool("confirm_destination", {"ticket": options["ticket"], "number": 2}, "pick-airport")
+                assert review["destination"] == options["options"][1] and review["pickup"] == expected_pickup, review
+                await spoken_question()
+                await user("Actually, use Terminal One")
+                refined = await tool("search_destination", {"address": "Airport Terminal 1"}, "replace-review")
+                assert refined["state"] == "choose_destination" and refined["options"] == [
+                    "Kempegowda International Airport · Terminal 1, Bengaluru"], refined
+                await spoken_question()
+                await user("first")
+                final = await tool("confirm_destination", {"ticket": refined["ticket"], "number": 1}, "pick-terminal")
+                assert final["fare"] == "₹184" and final["destination"] == refined["options"][0], final
+                assert final["pickup"] == expected_pickup and counts() == 0
+                return received
             if case == "fare_already_open":
                 assert options.get("options") == ["Blue Peacock Library · Central branch"], options
                 await spoken_question()
