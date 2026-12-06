@@ -253,7 +253,7 @@ async def exercise(ws, case):
     if case == "restart_after_uncertain":
         await user("Please book it again")
         decision = await tool(
-            "search_destination", {"address": "Blue Peacock Library"}, "new-session"
+            "set_ride_destination", {"address": "Blue Peacock Library"}, "new-session"
         )
         assert decision.get("ok") is False and "prior booking" in decision["message"], (
             decision
@@ -287,7 +287,7 @@ async def exercise(ws, case):
                 destination = "Airport" if case == "replace_stale_dropoff" else "Blue Peacock Library"
                 await user(destination)
                 search = {"address": destination}
-            prompt = await tool("search_destination", search, "current")
+            prompt = await tool("set_ride_destination", search, "current")
             if prompt["state"] == "need_pickup":
                 # Stock AOSP has GPS but no system geocoder.
                 expected = "could not identify a nearby street" if location_on else "off"
@@ -295,11 +295,11 @@ async def exercise(ws, case):
                 await spoken_question()
                 await user("Lake Road")
                 pickup = await tool("search_pickup", {"ticket": prompt["ticket"], "address": "Lake Road"}, "landmark")
-                assert pickup["options"] == ["Lake Road · Bengaluru"], pickup
+                assert pickup["pickup_options"] == ["Lake Road · Bengaluru"], pickup
             else:
                 assert location_on and prompt["state"] == "choose_pickup", prompt
                 pickup = prompt
-            expected_pickup = pickup["options"][0].split(" · ")[0]
+            expected_pickup = pickup["pickup_options"][0].split(" · ")[0]
             await spoken_question()
             await user("हाँ")
             pick_args = {"ticket": pickup["ticket"], "number": 1}
@@ -313,7 +313,7 @@ async def exercise(ws, case):
                     assert failed.get("pickupKept") and failed.get("waitingFor") == "address_matches", failed
                 await spoken_question()
                 await user("Blue Peacock Library Central Branch")
-                options = await tool("search_destination", {"address": "Blue Peacock Library Central Branch"}, "refine")
+                options = await tool("set_ride_destination", {"address": "Blue Peacock Library Central Branch"}, "refine")
                 assert options["state"] == "choose_destination", options
                 await spoken_question()
                 await user("first one")
@@ -331,14 +331,14 @@ async def exercise(ws, case):
                     await spoken_question()
                     if expected == "Airport":
                         await user("Nahi, Bengaluru International Airport")
-                        options = await tool("search_destination", {"address": "Bengaluru International Airport",
+                        options = await tool("set_ride_destination", {"address": "Bengaluru International Airport",
                                              "use_current_pickup": True}, "correct-drop")
                 await user("second one")
                 review = await tool("confirm_destination", {"ticket": options["ticket"], "number": 2}, "pick-airport")
                 assert review["destination"] == options["options"][1] and review["pickup"] == expected_pickup, review
                 await spoken_question()
                 await user("Actually, use Terminal One")
-                refined = await tool("search_destination", {"address": "Airport Terminal 1"}, "replace-review")
+                refined = await tool("set_ride_destination", {"address": "Airport Terminal 1"}, "replace-review")
                 assert refined["state"] == "choose_destination" and refined["options"] == [
                     "Kempegowda International Airport · Terminal 1, Bengaluru"], refined
                 await spoken_question()
@@ -366,7 +366,7 @@ async def exercise(ws, case):
             search["fare_only"] = True
         else:
             await user("Book a ride to the Blue Peacock Library")
-        options = await tool("search_destination", search, "search")
+        options = await tool("set_ride_destination", search, "search")
     assert options.get("state") == "choose_destination", options
     assert options["options"] == [
         "Blue Peacock Library · North Gate, Bengaluru",
@@ -468,7 +468,7 @@ async def exercise(ws, case):
         await spoken_question()
         await user("Try again")
         next_result = await tool(
-            "search_destination", {"address": "Blue Peacock Library"}, "retry"
+            "set_ride_destination", {"address": "Blue Peacock Library"}, "retry"
         )
         assert not next_result["ok"] and counts() == 1, next_result
     else:

@@ -127,10 +127,29 @@ class Ride:
         if not labels(result.get("options"), 4):
             return error("Uber did not show a clear list of addresses.")
         self.options = result["options"]
+        self.ask("choose_" + kind)
+        if kind == "pickup":
+            return self.pending_pickup()
         return {
-            **self.ask("choose_" + kind),
+            "ok": True, "state": self.state, "ticket": self.ticket,
             "options": self.options,
             "instruction": f"Read the {kind} matches briefly, keeping distinguishing details. Ask which one and wait.",
+        }
+
+    def pending_pickup(self):
+        if time.monotonic() >= self.expires:
+            self.ask("choose_pickup")
+        if len(self.options) == 1:
+            question = f"Should Uber pick you up at {self.options[0]}?"
+        else:
+            question = "Where should Uber pick you up? " + " or ".join(self.options) + "?"
+        return {
+            "ok": True, "state": "choose_pickup", "ticket": self.ticket,
+            "pickup_options": self.options, "saved_destination": self.destination_query,
+            "destination_search": "waiting_for_pickup_confirmation",
+            "question_to_ask": question,
+            "instruction": "Ask question_to_ask aloud now in the rider’s language. These are pickup addresses. "
+                           "Wait for their answer. Only then confirm the pickup they chose.",
         }
 
     def need_pickup(self, instruction):
@@ -231,6 +250,8 @@ class Ride:
             if self.state in {"choose_pickup", "choose_destination"}:
                 kind = self.state.removeprefix("choose_")
                 self.fare_only = True
+                if kind == "pickup":
+                    return self.pending_pickup()
                 return self.choices({"ok": True, "options": self.options}, kind)
             if self.state == "resume_destination":
                 self.fare_only = True
@@ -243,12 +264,14 @@ class Ride:
         if name == "stop_task":
             self.reset()
             return await self.execute("stop", {})
-        if name in {"start_current_pickup", "search_destination"}:
+        if name in {"start_current_pickup", "set_ride_destination", "search_destination"}:
             if self.store.pending(self.device):
                 return error(
                     "A prior booking is unresolved. Check Uber before starting another."
                 )
             if not self.reply.strip():
+                if self.state == "choose_pickup":
+                    return self.pending_pickup()
                 return error("Wait for the rider to speak.")
             if name == "start_current_pickup":
                 opened = await self.execute("open_ride_app", {})
@@ -266,7 +289,10 @@ class Ride:
                 self.destination_query = address.strip()
                 self.fare_only = self.fare_only or args.get("fare_only") is True
                 if self.state == "choose_pickup":
-                    return self.choices({"ok": True, "options": self.options}, "pickup")
+                    # This utterance specified a drop-off and cannot also select a pickup.
+                    self.reply = ""
+                    self.armed = self.prompt_audio = False
+                    return self.pending_pickup()
                 if current:
                     return await self.pickup_matches(current=True)
                 return self.need_pickup("The destination has been updated. Ask where to pick the rider up.")
@@ -349,6 +375,12 @@ class Ride:
             index = args.get("number")
             if type(index) is not int or not 1 <= index <= len(self.options):
                 return error("Ask the rider to identify a listed address.")
+            if name == "confirm_pickup":
+                clarification = args.get("destination_clarification", "")
+                if not isinstance(clarification, str) or (clarification and not 2 <= len(clarification.strip()) <= 220):
+                    return error("Ask the rider to repeat the destination.")
+                if clarification:
+                    self.destination_query = clarification.strip()
             chosen = self.options[index - 1]
             self.reset()
             if name == "confirm_pickup":

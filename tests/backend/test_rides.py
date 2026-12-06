@@ -251,9 +251,55 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
                 self.ride.reply, self.ride.armed = "এখান থেকে নিন", True
                 result = await self.ride.handle("search_pickup", args)
             self.assertEqual(result["state"], "choose_pickup")
-            self.assertEqual(result["options"], ["Park Street · East entrance"])
+            self.assertEqual(result["pickup_options"], ["Park Street · East entrance"])
             self.assertEqual(self.actions[1:], [("locate_pickup", {}), ("search_current_pickup", {})])
             self.assertEqual(self.ride.destination_query, "Museum")
+
+    async def test_airport_clarification_while_waiting_for_pickup(self):
+        async def device(action, args):
+            self.actions.append((action, args))
+            if action == "select_pickup":
+                return {"ok": True}
+            self.assertEqual((action, args), ("resume_destination", {"address": "Bengaluru airport"}))
+            return {"ok": True, "options": ["Airport Terminal 1", "Airport Terminal 2"]}
+
+        self.ride.execute = device
+        self.ride.destination_query = "Airport"
+        initial = self.ride.choices({"ok": True, "options": ["Park Gate"]}, "pickup")
+        self.assertEqual(initial["question_to_ask"], "Should Uber pick you up at Park Gate?")
+        self.ride.reply, self.ride.armed = "बेंगलुरु एयरपोर्ट", True
+        refined = await self.ride.handle("set_ride_destination", {"address": "Bengaluru airport"})
+        self.assertEqual(refined["saved_destination"], "Bengaluru airport")
+        self.assertEqual(refined["ticket"], initial["ticket"])
+        for tool in ("set_ride_destination", "list_ride_fares"):
+            retry = await self.ride.handle(tool, {"address": "Unspoken replacement"})
+            self.assertEqual(retry, refined)
+        selection = {"ticket": initial["ticket"], "number": 1}
+        self.assertFalse((await self.ride.handle("confirm_pickup", selection))["ok"])
+        self.assertEqual(self.actions, [])
+        self.ride.reply, self.ride.armed = "हाँ वहीं से", True
+        result = await self.ride.handle("confirm_pickup", selection)
+        self.assertEqual(result["options"], ["Airport Terminal 1", "Airport Terminal 2"])
+        self.assertEqual([a for a, _ in self.actions], ["select_pickup", "resume_destination"])
+
+    async def test_pickup_confirmation_carries_spoken_dropoff_clarification(self):
+        async def device(action, args):
+            self.actions.append((action, args))
+            if action == "select_pickup":
+                self.assertEqual(args["pickup"], "West Gate")
+                return {"ok": True}
+            self.assertEqual((action, args), ("resume_destination", {"address": "Bengaluru airport"}))
+            return {"ok": True, "options": ["Airport Terminal 1"]}
+
+        self.ride.execute = device
+        self.ride.destination_query = "Airport"
+        menu = self.ride.choices({"ok": True, "options": ["East Gate", "West Gate"]}, "pickup")
+        self.assertIn("East Gate or West Gate", menu["question_to_ask"])
+        args = {"ticket": menu["ticket"], "number": 2, "destination_clarification": "Bengaluru airport"}
+        self.assertFalse((await self.ride.handle("confirm_pickup", args))["ok"])
+        self.assertEqual(self.ride.destination_query, "Airport")
+        self.ride.reply, self.ride.armed = "West Gate", True
+        self.assertEqual((await self.ride.handle("confirm_pickup", args))["state"], "choose_destination")
 
     async def test_pickup_only_opens_uber_then_remembers_origin(self):
         async def device(command, args):
@@ -275,7 +321,7 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.actions, ["open_ride_app"])
         self.ride.reply = "Station"
         result = await self.ride.handle("search_destination", {"address": "Station"})
-        self.assertEqual(result["options"], ["Market gate"])
+        self.assertEqual(result["pickup_options"], ["Market gate"])
 
     async def test_unavailable_location_allows_named_pickup_without_losing_destination(self):
         async def device(command, args):
