@@ -27,6 +27,7 @@ PICKUP_YES = {normalize(phrase) for phrase in (
     "yes that's the spot", "yes that's correct", "yes that is correct", "yes pick me up there",
     "that's the right pickup", "हाँ यहीं से", "हां यहीं से", "हाँ यही सही है", "हां यही सही है",
     "हाँ यही है", "हां यही है", "हाँ वहीं से", "हाँ यहीं से पिकअप कर लो",
+    "haan yahin se", "haan yahin se pickup kar lo",
     "হ্যাঁ এখান থেকেই", "ஆம் இங்கேதான்", "అవును ఇక్కడే", "ಹೌದು ಇಲ್ಲಿಯೇ", "हो इथूनच",
 )}
 
@@ -353,7 +354,7 @@ class Ride:
 
     def approves_payment(self, name, heard):
         if name == "confirm_pickup_spot":
-            return heard in YES or heard in PICKUP_YES
+            return heard in YES or re.sub(r"^हां(?= |$)", "हाँ", heard) in PICKUP_YES
         if heard in YES:
             return True
         if name != "book_ride":

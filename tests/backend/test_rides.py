@@ -186,6 +186,13 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["state"], "searching_driver")
         self.assertEqual([call.args[0] for call in ride.execute.await_args_list], ["quote", "submit"])
 
+    def test_equivalent_hindi_pickup_confirmations_remain_pickup_only(self):
+        from backend.rides import normalize
+        for words in ("हाँ, यहीं से पिकअप कर लो।", "हां, यहीं से पिकअप कर लो।", "haan yahin se pickup kar lo"):
+            self.assertTrue(self.ride.approves_payment("confirm_pickup_spot", normalize(words)))
+            self.assertFalse(self.ride.approves_payment("book_ride", normalize(words)))
+        self.assertFalse(self.ride.approves_payment("confirm_pickup_spot", normalize("हां लेकिन गेट बदलो")))
+
     async def test_final_pickup_requires_an_independent_answer_for_the_visible_pin(self):
         async def execute(action, args):
             self.actions.append(action)
