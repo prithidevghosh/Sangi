@@ -106,7 +106,10 @@ class Ride:
 
     def interrupt(self):
         keep_route = self.can_list_fares and self.state in {"fare_lookup", "choose_vehicle", "review"}
+        keep_pickup = self.state == "resume_destination" and bool(self.confirmed_pickup)
         self.reset()
+        if keep_pickup:
+            self.state = "resume_destination"
         if keep_route:
             self.state = "fare_lookup"
         return keep_route
@@ -147,6 +150,8 @@ class Ride:
         return self.choices(result, "pickup")
 
     async def search_drop(self, command, current=False):
+        if command == "resume_destination":
+            self.state = "resume_destination"
         args = {"address": self.destination_query}
         if current:
             args["forcePickup"] = True
@@ -157,7 +162,10 @@ class Ride:
             return self.need_pickup("Ask where to pick the rider up. Wait for their answer, then call search_pickup.")
         if current and result.get("ok"):
             return error("Update Sangi on this phone to use current-location pickup.")
-        return self.choices(result, "destination")
+        choices = self.choices(result, "destination")
+        if choices.get("ok") and result.get("alreadyDisplayed"):
+            choices["instruction"] = "Uber already shows this drop-off. Read it aloud and ask if it is the destination they want before checking fares."
+        return choices
 
     async def read_fares(self):
         self.reset()  # A price inquiry invalidates any earlier booking approval.
@@ -211,6 +219,13 @@ class Ride:
 
     async def handle(self, name, args):
         if name == "list_ride_fares":
+            if self.state in {"choose_pickup", "choose_destination"}:
+                kind = self.state.removeprefix("choose_")
+                self.fare_only = True
+                return self.choices({"ok": True, "options": self.options}, kind)
+            if self.state == "resume_destination":
+                self.fare_only = True
+                return await self.search_drop("resume_destination")
             if self.state not in {"choose_vehicle", "review", "fare_lookup"} or not self.can_list_fares:
                 return error("Ask for a destination and search it with fare_only enabled to check this trip’s fares.")
             return await self.read_fares()
@@ -237,6 +252,10 @@ class Ride:
             address = args.get("address")
             if not isinstance(address, str) or not 2 <= len(address.strip()) <= 220:
                 return error("Ask for a more specific address.")
+            if self.state == "resume_destination":
+                self.destination_query = address.strip()
+                self.fare_only = self.fare_only or args.get("fare_only") is True
+                return await self.search_drop("resume_destination")
             self.reset()
             self.fare_only = args.get("fare_only") is True
             self.vehicle = str(args.get("vehicle", "")).strip()

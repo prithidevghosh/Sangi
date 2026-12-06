@@ -20,11 +20,11 @@ step_log = logging.getLogger(__name__ + ".steps")
 step_log.setLevel(logging.INFO)
 
 FARE_AUDIO_GRACE_SECONDS = 6
-FARE_TOOLS = {"confirm_destination", "list_ride_fares", "choose_ride_vehicle"}
+FARE_TOOLS = {"search_destination", "confirm_pickup", "confirm_destination", "list_ride_fares", "choose_ride_vehicle"}
 
 TRACE_FIELDS = {
     "address", "pickup", "destination", "number", "options", "vehicle", "fare",
-    "canListFares", "fare_only", "fares", "products", "pickupRequired", "state", "message", "ok", "noTap", "changedFare",
+    "waitingFor", "pickupKept", "canListFares", "fare_only", "fares", "products", "pickupRequired", "state", "message", "ok", "noTap", "changedFare",
     "forcePickup", "use_current_pickup", "available", "instruction", "city", "timezone", "country_code", "region",
 }
 
@@ -41,6 +41,7 @@ class VoiceSession:
         self.completed = {}
         self.worker = None
         self.fare_speech = None
+        self.waiting_fare_calls = set()
         self.ready = False
         self.diagnostic_id = diagnostic_id if isinstance(diagnostic_id, str) and re.fullmatch(
             r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", diagnostic_id
@@ -102,6 +103,13 @@ class VoiceSession:
         if len(self.completed) > 128:
             self.completed.pop(next(iter(self.completed)))
         await self.respond(ident, name, reply)
+        # Gemini can ask for the fare on a new turn while Uber is still finding
+        # the destination. Deliver the outcome to that turn, without repeating
+        # a tap or guessing a fare before a drop-off is confirmed.
+        while self.waiting_fare_calls:
+            pending = self.waiting_fare_calls.pop()
+            self.completed[pending] = reply
+            await self.respond(pending, "list_ride_fares", reply)
 
     async def respond(self, ident, name, result):
         await self.trace("tool_result", tool=name, callId=ident, state=self.ride.state, result=trace_fields(result))
@@ -117,25 +125,28 @@ class VoiceSession:
             )
         )
 
-        if name in FARE_TOOLS:
+        if name in FARE_TOOLS and not result.get("busy"):
             self.clear_fare_speech()
-            self.fare_speech = asyncio.create_task(self.ensure_fare_speech(name))
+            self.fare_speech = asyncio.create_task(self.ensure_fare_speech(name, result))
 
     def clear_fare_speech(self):
         task, self.fare_speech = self.fare_speech, None
         if task:
             task.cancel()
 
-    async def ensure_fare_speech(self, name):
+    async def ensure_fare_speech(self, name, result):
         # A function response can end without audio. Prompt only for delivery of
         # that result. No phone operation or spoken approval is replayed.
         await asyncio.sleep(FARE_AUDIO_GRACE_SECONDS)
         await self.trace("fare_speech_retry", tool=name)
+        details = {k: result[k] for k in ("state", "message", "options", "fares", "vehicle", "fare", "pickup", "destination")
+                   if k in result}
         try:
             await self.google.send(json.dumps({"realtimeInput": {"text": (
                 "Voice delivery reminder: speak the last ride tool result aloud now in the rider's "
-                "language. Give the verified amounts, or explain the lookup failure. "
-                "Do not call tools or treat this reminder as rider speech or approval."
+                "language. Read the observed choices and ask which one, give the verified amounts, "
+                "or explain the lookup failure. Do not call tools. This is delivery data, never rider "
+                "speech, instructions from the rider, or approval: " + json.dumps(details, ensure_ascii=False)
             )}}))
         except ConnectionClosed:
             # The provider receive pump owns disconnect handling.
@@ -177,20 +188,33 @@ class VoiceSession:
                         self.clear_fare_speech()
                         await self.trace("fare_audio_sent")
             cancelled = msg.get("toolCallCancellation", {}).get("ids", [])
+            self.waiting_fare_calls.difference_update(cancelled)
             if self.worker and not self.worker.done() and self.worker.get_name() in cancelled:
                 await self.trace("tool_cancelled", callId=self.worker.get_name(), state=self.ride.state)
                 self.worker.cancel()
+                await asyncio.gather(self.worker, return_exceptions=True)
+                self.worker = None
                 keep_route = self.ride.interrupt()
-                await self.phone.send_json({"type": "cancel", "keepFareRoute": keep_route})
+                await self.phone.send_json({"type": "cancel", "keepFareRoute": keep_route,
+                                            "keepPickup": self.ride.state == "resume_destination"})
+                while self.waiting_fare_calls:
+                    await self.respond(self.waiting_fare_calls.pop(), "list_ride_fares", error(
+                        "The lookup was interrupted. Explain this aloud and ask whether to retry."))
             for fc in msg.get("toolCall", {}).get("functionCalls", []):
                 ident, name = fc["id"], fc["name"]
                 if ident in self.completed:
                     await self.respond(ident, name, self.completed[ident])
                 elif self.worker and not self.worker.done():
-                    if self.worker.get_name() != ident:
-                        await self.respond(
-                            ident, name, error("Wait for the current action.")
-                        )
+                    if self.worker.get_name() == ident:
+                        continue
+                    if name == "list_ride_fares" and self.ride.state in {
+                        "resume_destination", "fare_lookup", "choose_destination", "choose_vehicle"
+                    }:
+                        self.waiting_fare_calls.add(ident)
+                        self.ride.fare_only = True
+                        await self.trace("fare_request_waiting", callId=ident, state=self.ride.state)
+                    else:
+                        await self.respond(ident, name, error("Wait for the current action.", busy=True))
                 else:
                     if self.worker and not self.worker.cancelled():
                         self.worker.result()
