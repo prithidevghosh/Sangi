@@ -216,6 +216,8 @@ final class LiveSession extends WebSocketListener {
                     break;
                   }
                   if (n == 0) continue;
+                  long now = SystemClock.elapsedRealtime();
+                  owner.spectrum.accept(buf, n, now < playbackUntil, now);
                   if (!ready) {
                     if (connecting.size() == 500) connecting.removeFirst();
                     connecting.addLast(Arrays.copyOf(buf, n));

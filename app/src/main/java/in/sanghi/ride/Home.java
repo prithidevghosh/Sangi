@@ -22,6 +22,8 @@ public final class Home extends Activity {
 
   static final int INK = 0xff293d64, PAPER = 0xfffaf4e8, MUTED = 0xff525b64, RULE = 0xffc9c1af;
   private TextView status, details, button, setup;
+  private VoiceWaveView wave;
+  private ImageView dialIcon;
   private Typeface serif;
   private final Handler ui = new Handler(Looper.getMainLooper());
   private final Runnable repaint =
@@ -110,7 +112,19 @@ public final class Home extends Activity {
           }
           else begin();
         });
-    page.addView(button, -1, dp(64));
+    FrameLayout dial = new FrameLayout(this);
+    dial.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+    wave = new VoiceWaveView(this);
+    dial.addView(wave, new FrameLayout.LayoutParams(dp(160), dp(160), Gravity.CENTER));
+    ImageView dialFace = new ImageView(this);
+    dialFace.setImageResource(R.drawable.voice_dial);
+    dial.addView(dialFace, new FrameLayout.LayoutParams(dp(118), dp(118), Gravity.CENTER));
+    dialIcon = new ImageView(this);
+    dialIcon.setColorFilter(INK);
+    dial.addView(dialIcon, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
+    dial.setOnClickListener(v -> button.performClick());
+    page.addView(dial, -1, dp(160));
+    page.addView(button, -1, dp(56));
     Button callCheck = new Button(this);
     callCheck.setText("Check this call");
     callCheck.setAllCaps(false);
@@ -129,6 +143,9 @@ public final class Home extends Activity {
     if (!state.contentEquals(status.getText())) status.setText(state);
     String action = Voice.active != null ? "End voice session" : needsInvite() ? "Activate this phone" : "Talk to Sangi";
     if (!action.contentEquals(button.getText())) button.setText(action);
+    boolean talking = Voice.active != null;
+    wave.setVisibility(talking && android.animation.ValueAnimator.areAnimatorsEnabled() ? View.VISIBLE : View.INVISIBLE);
+    dialIcon.setImageResource(talking ? android.R.drawable.ic_media_pause : android.R.drawable.ic_btn_speak_now);
   }
 
   boolean needsInvite() {

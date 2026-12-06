@@ -30,9 +30,9 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         return {"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm;rate=24000",
                                                         "data": base64.b64encode(self.pcm).decode()}}]}}
 
-    def verdict(self, claim, prompt="none", fare=""):
+    def verdict(self, claim, prompt="none", fare="", **fields):
         response = MagicMock()
-        answer = {"supported": True, "claim": claim, "approval_prompt": prompt, "spoken_fare": fare}
+        answer = {"supported": True, "claim": claim, "approval_prompt": prompt, "spoken_fare": fare, **fields}
         response.json.return_value = {"candidates": [{"content": {"parts": [{"text": json.dumps(answer)}]}}]}
         return patch("httpx.AsyncClient.post", AsyncMock(return_value=response))
 
@@ -207,3 +207,41 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         facts = json.loads(body["contents"][0]["parts"][0]["text"])["facts"]
         self.assertEqual(facts, {"booking_status": "driver_assigned", "observed_driver_details": {"driver": "Asha"},
                                  "dialogue_step": "idle"})
+
+    async def test_assigned_plate_is_transcribed_without_exposing_the_expected_number(self):
+        import gzip
+        evidence = self.session.evidence
+        evidence.observe("status", {"ok": True, "state": "driver_assigned", "details": {"plate": "KA 01 AB 2345"}})
+        for plate, allowed in [("KA01AB2245", False), ("KA01AB2345", True), ("?", False), ("", True)]:
+            with self.verdict("assigned", spoken_plate=plate) as post:
+                result = await inspect_speech(self.session.model, "t", "Driver assigned.", self.pcm, evidence.snapshot("idle"))
+            self.assertEqual(result, (allowed, "none"))
+            body = json.loads(gzip.decompress(post.await_args.kwargs["content"]))
+            self.assertNotIn("2345", body["contents"][0]["parts"][0]["text"])
+
+    async def test_repeated_bad_fares_get_one_live_explanation_without_payment_permission(self):
+        self.session.ride.quote = self.quote
+        self.session.repairing = True
+        with self.verdict("none", "review", "165.40"):
+            await self.feed(self.audio(), {"outputTranscription": {"text": "Book at ₹165.40?"}, "turnComplete": True})
+        self.assertTrue(self.session.explaining_quote_failure)
+        self.assertIn("I haven't requested", self.session.google.send.await_args.args[0])
+        self.phone.send_json.assert_not_awaited()
+        with self.verdict("not_requested"):
+            await self.feed(self.audio(), {"outputTranscription": {"text": "I couldn't read the price accurately. Shall I check again?"}, "turnComplete": True})
+        self.assertFalse(self.session.ride.armed)
+        self.assertFalse(self.session.repairing)
+        self.assertTrue(any(c.args[0]["type"] == "audio" for c in self.phone.send_json.await_args_list))
+
+    async def test_early_driver_update_cannot_release_a_partial_plate(self):
+        import gzip
+        evidence = self.session.evidence
+        evidence.observe("status", {"ok": True, "state": "driver_assigned", "details": {"driver": "Asha", "plate": "KA01AB2345"}})
+        facts = {**evidence.snapshot("idle"), "audio_opening": True, "opening_phrase_only": True}
+        for answer, expected in [("reject", False), ("assigned", True)]:
+            with self.verdict("none") as post:
+                post.return_value.json.return_value = {"candidates": [{"content": {"parts": [{"text": json.dumps(answer)}]}}]}
+                self.assertEqual((await inspect_speech(self.session.model, "t", "", self.pcm, facts))[0], expected)
+            body = json.loads(gzip.decompress(post.await_args.kwargs["content"]))
+            self.assertNotIn("2345", body["contents"][0]["parts"][0]["text"])
+            self.assertIn("Reject any portion of a registration", body["systemInstruction"]["parts"][0]["text"])
