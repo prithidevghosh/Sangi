@@ -33,4 +33,12 @@ def fixture_phone(credentials=Depends(family.bearer)):
     return os.getenv("SANGI_TEST_PHONE", "emulator-phone")
 
 
-family.install(app, firestore.Client(project=PROJECT), fixture_phone, PROJECT, verify=verified)
+def lookup_phone(phone):
+    response = httpx.post(
+        f"http://127.0.0.1:19199/identitytoolkit.googleapis.com/v1/projects/{PROJECT}/accounts:lookup",
+        headers={"Authorization": "Bearer owner"}, json={"phoneNumber": [phone]}, timeout=5)
+    response.raise_for_status()
+    return response.json().get("users", [])
+
+
+family.install(app, firestore.Client(project=PROJECT), fixture_phone, PROJECT, verify=verified, lookup_phone=lookup_phone)

@@ -30,6 +30,20 @@ export async function connect(listener) {
   }
   onAuthStateChanged(auth, listener);
 }
+export async function signInRoute(phone) {
+  const response = await fetch("/v1/family/signin-route", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phone }),
+    cache: "no-store",
+  });
+  if (response.ok) {
+    const { next } = await response.json();
+    if (next === "sign-in" || next === "sign-up") return next;
+  }
+  throw Error("Couldn’t check your registration. Please try again.");
+}
+
 let verifier;
 export async function send(phone) {
   verifier?.clear();

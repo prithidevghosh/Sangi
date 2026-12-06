@@ -16,6 +16,8 @@ from google.auth.transport.requests import Request
 from google.oauth2.id_token import verify_firebase_token
 from pydantic import BaseModel, Field, StringConstraints
 
+from .family_registration import phone_directory, register_signin_route
+
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 bearer = HTTPBearer(auto_error=False)
 
@@ -65,7 +67,7 @@ def require_link(db, device, transaction=None):
         raise HTTPException(403, "Join a family in Sangi Settings first.")
 
 
-def install(app, db, device_owner, project, verify=verify_firebase_token):
+def install(app, db, device_owner, project, verify=verify_firebase_token, lookup_phone=None):
     from google.cloud import firestore
 
     def account(credentials=Depends(bearer)):
@@ -78,6 +80,7 @@ def install(app, db, device_owner, project, verify=verify_firebase_token):
         return families.document(account_id(claims, project))
 
     families = db.collection("sangi_families")
+    register_signin_route(app, families, lookup_phone or phone_directory(project))
     invites = db.collection("sangi_family_invites")
     devices = db.collection("sangi_family_devices")
 
