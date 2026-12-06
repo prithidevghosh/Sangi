@@ -58,6 +58,8 @@ SCENARIOS = (
     "unsupported_ui",
     "numeric_reply",
     "call_hold_before_booking",
+    "saved_call_before_non_ac",
+    "call_warning_final_pickup",
 )
 QUIET_AUDIO = base64.b64encode(b"\0" * 1920).decode()
 
@@ -148,6 +150,14 @@ def tap_text(text):
     raise AssertionError(f"Missing UI control {text!r}: {xml}")
 
 
+def raise_checklist_warning():
+    shell("am", "start", "-W", "-n", QA + "/in.sanghi.ride.Home")
+    tap_text("Check this call")
+    tap_text("Share a login code, bank OTP or PIN")
+    shell("input", "keyevent", "KEYCODE_BACK")
+    shell("am", "start", "-W", "--activity-reorder-to-front", "-n", FIX + "/.Fixture")
+
+
 def counts():
     xml = (
         shell("run-as", FIX, "cat", "shared_prefs/Fixture.xml")
@@ -173,12 +183,14 @@ def prepare(case, first):
         shell("pm", "clear", QA)
     else:
         shell("run-as", QA, "rm", "-f", "shared_prefs/ride.xml", "shared_prefs/sangi_call_check.xml")
-    if case == "call_hold_before_booking":
-        # Match the persistent paid-action hold written by Android's call checklist.
+    if case == "saved_call_before_non_ac":
+        # An older Realme build recorded a manual report without a screened call.
+        # Preserve that history through a completely independent Non AC Saver ride.
         shell("run-as", QA, "mkdir", "-p", "shared_prefs")
         subprocess.run(["adb", "-s", SERIAL, "shell", "-T",
                         f"run-as {QA} sh -c 'cat > shared_prefs/sangi_call_check.xml'"],
-                       input=b'<map><boolean name="hold" value="true"/></map>', check=True)
+                       input=b'<map><boolean name="hold" value="true"/><string name="holdLevel">high</string>'
+                             b'<string name="report">threatened_payment</string><long name="reportedAt" value="1000"/></map>', check=True)
     if case == "stale_checkpoint":
         shell("run-as", QA, "mkdir", "-p", "shared_prefs")
         subprocess.run(["adb", "-s", SERIAL, "shell", "-T",
@@ -192,12 +204,13 @@ def prepare(case, first):
     # Set the isolated fixture's starting conditions before its first Activity opens.
     # Android can discard launch extras when another task quickly becomes foreground.
     flags = {
+        "legacyWarningRide": case == "saved_call_before_non_ac",
         "bikeBooking": case == "bike_booking",
         "xlBooking": case == "xl_booking",
-        "acBooking": case in {"ac_booking", "xl_booking", "bike_booking", "duplicate_fare_header", "visible_fares_unbound"},
+        "acBooking": case in {"saved_call_before_non_ac", "ac_booking", "xl_booking", "bike_booking", "duplicate_fare_header", "visible_fares_unbound"},
         "duplicateHeader": case in {"bike_booking", "duplicate_fare_header", "visible_fares_unbound"},
         "hideFareRoute": case == "visible_fares_unbound",
-        "refinedPickup": case in {"xl_booking", "pickup_pin_change", "pickup_pin_decline"},
+        "refinedPickup": case in {"call_warning_final_pickup", "saved_call_before_non_ac", "xl_booking", "pickup_pin_change", "pickup_pin_decline"},
         "nestedHome": case == "nested_home_pickup",
         "multi": case == "multi_step",
         "compareFares": case in {"compare_fares", "fare_retry"},
@@ -496,6 +509,11 @@ async def exercise(ws, case):
             shell("settings", "put", "secure", "location_mode", old_mode)
     else:
         search = {"address": "Blue Peacock Library"}
+        if case == "saved_call_before_non_ac":
+            await user("What did I report about my earlier call?")
+            advice = await tool("check_recent_call", {}, "past-warning")
+            assert advice["state"] == "call_assessed" and advice["warningOpen"], advice
+            assert not advice["activeCall"] and not advice["paymentHold"], advice
         if case in {"compare_fares", "fare_retry"}:
             await user("लाइब्रेरी के लिए बाइक और सेडान का किराया कितना है?")
             search["fare_only"] = True
@@ -504,8 +522,8 @@ async def exercise(ws, case):
         options = await tool("set_ride_destination", search, "search")
     assert options.get("state") == "choose_destination", options
     assert options["options"] == [
-        ("Blue Peacock Library North Gate" if case in {"ac_booking", "xl_booking"} else "Blue Peacock Library") + " · North Gate, Bengaluru",
-        ("Blue Peacock Library South Gate" if case in {"ac_booking", "xl_booking"} else "Blue Peacock Library") + " · South Gate, Bengaluru",
+        ("Blue Peacock Library North Gate" if case in {"ac_booking", "xl_booking", "saved_call_before_non_ac"} else "Blue Peacock Library") + " · North Gate, Bengaluru",
+        ("Blue Peacock Library South Gate" if case in {"ac_booking", "xl_booking", "saved_call_before_non_ac"} else "Blue Peacock Library") + " · South Gate, Bengaluru",
     ], options
     if case == "wrong_address":
         shell(
@@ -540,7 +558,7 @@ async def exercise(ws, case):
         refused = await tool("book_ride", {"ticket": options["ticket"]}, "unbound-booking")
         assert not refused["ok"] and counts() == 0, refused
         return received
-    if case in {"ac_booking", "duplicate_fare_header", "bike_booking", "xl_booking"}:
+    if case in {"ac_booking", "duplicate_fare_header", "bike_booking", "xl_booking", "saved_call_before_non_ac"}:
         assert quote["state"] == "choose_vehicle", quote
         await spoken_question()
         await send({"serverContent":{"modelTurn":{"parts":[{"inlineData":{
@@ -548,7 +566,7 @@ async def exercise(ws, case):
         await asyncio.sleep(0.12)
         await send({"serverContent":{"interrupted":True}})
         bike = case == "bike_booking"
-        vehicle = {"bike_booking": "bike", "xl_booking": "UberXL"}.get(case, "Uber Go AC")
+        vehicle = {"bike_booking": "bike", "xl_booking": "UberXL", "saved_call_before_non_ac": "Non AC Saver"}.get(case, "Uber Go AC")
         await user("Bike Saver book kar do bas." if bike else vehicle + " बुक कर दो")
         quote = await tool("choose_ride_vehicle", {"ticket": quote["ticket"], "vehicle": vehicle}, "vehicle")
         if bike:
@@ -582,7 +600,7 @@ async def exercise(ws, case):
         return received
     assert (
         quote["state"] == "review"
-        and quote["fare"] == {"bike_booking": "₹136.73", "xl_booking": "₹563.12"}.get(case, "₹184")
+        and quote["fare"] == {"bike_booking": "₹136.73", "xl_booking": "₹563.12", "saved_call_before_non_ac": "₹216.68"}.get(case, "₹184")
         and ("North Gate" if case == "duplicate_fare_header" else "South Gate") in quote["destination"]
     ), quote
     if case in {"current_location_off", "current_location_fix", "current_location_fused"}:
@@ -609,6 +627,10 @@ async def exercise(ws, case):
             "am", "broadcast", "-a", FIX + ".CHANGE", "-p", FIX, "--ei", "price", "220"
         )
         await asyncio.sleep(0.35)
+    if case == "call_hold_before_booking":
+        # Raise an actual warning through the checklist after the quote. Returning
+        # to the same fare screen must not silently reuse the earlier confirmation.
+        raise_checklist_warning()
     if case == "numeric_reply":
         await user("২০")
         gate = await tool("book_ride", {"ticket": quote["ticket"]}, "reject-number")
@@ -629,15 +651,25 @@ async def exercise(ws, case):
         await user("Yes")
     result = await tool("book_ride", {"ticket": quote["ticket"]}, "booking")
     if case == "call_hold_before_booking":
-        assert result.get("noTap") is True and counts() == 0, result
-        assert "call protection" in result["message"].lower(), result
-        return received
-    if case in {"multi_step", "pickup_pin_change", "pickup_pin_decline", "xl_booking"}:
+        assert result["state"] == "review" and result["ticket"] != quote["ticket"] and counts() == 0, result
+        await spoken_question()
+        await user("हाँ, बुक कर दो।")
+        result = await tool("book_ride", {"ticket": result["ticket"]}, "after-call-warning")
+    if case == "saved_call_before_non_ac":
+        assert 'name="hold" value="true"' in shell("run-as", QA, "cat", "shared_prefs/sangi_call_check.xml")
+    if case in {"multi_step", "call_warning_final_pickup", "pickup_pin_change", "pickup_pin_decline", "xl_booking", "saved_call_before_non_ac"}:
         assert result["state"] == "final_pickup" and "Lake Road Gate 2" in result["question_to_ask"], result
         ticket = result["ticket"]
         early = await tool("confirm_pickup_spot", {"ticket":ticket}, "too-early")
         assert not early["ok"] and counts() == 0, early
         await spoken_question()
+        if case == "call_warning_final_pickup":
+            raise_checklist_warning()
+            await user("हाँ")
+            renewed = await tool("confirm_pickup_spot", {"ticket": ticket}, "interrupted-spot")
+            assert renewed["state"] == "final_pickup" and renewed["ticket"] != ticket and counts() == 0, renewed
+            ticket = renewed["ticket"]
+            await spoken_question()
         if case == "pickup_pin_decline":
             await user("नहीं")
             declined = await tool("confirm_pickup_spot", {"ticket":ticket}, "declined-spot")
@@ -675,13 +707,13 @@ async def exercise(ws, case):
         assert (
             result["state"] in ("searching_driver", "driver_assigned") and counts() == 1
         ), result
-        if case in {"success", "ac_booking", "xl_booking"}:
+        if case in {"success", "ac_booking", "xl_booking", "saved_call_before_non_ac"}:
             duplicate = await tool("book_ride", {"ticket": quote["ticket"]}, "booking")
-            if case == "xl_booking":
+            if case in {"xl_booking", "saved_call_before_non_ac"}:
                 assert duplicate["state"] == "final_pickup" and counts() == 1, duplicate
             else:
                 assert duplicate == result and counts() == 1, duplicate
-            if case in {"ac_booking", "xl_booking"}:
+            if case in {"ac_booking", "xl_booking", "saved_call_before_non_ac"}:
                 # The rider stays silent. The backend should announce assignment on its own.
                 await spoken_question()
                 async with asyncio.timeout(15):

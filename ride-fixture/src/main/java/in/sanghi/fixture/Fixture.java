@@ -250,9 +250,10 @@ public final class Fixture extends Activity {
         requested = "UberXL";
         requestedFare = "₹563.12";
       }
+      String saverFare = getSharedPreferences("scenario", 0).getBoolean("legacyWarningRide", false) ? "₹216.68" : "₹170";
       for (String name : new String[]{requested, "Non AC Saver"}) {
         var row = new Button(this);
-        String cost = name.equals(requested) ? requestedFare : "₹170";
+        String cost = name.equals(requested) ? requestedFare : saverFare;
         row.setContentDescription((name.equals(product) ? "Selected, " : "") + name + ", Fare " + cost + ", 3 minutes");
         row.setOnClickListener(v -> { product = name; quote(); });
         list.addView(row);

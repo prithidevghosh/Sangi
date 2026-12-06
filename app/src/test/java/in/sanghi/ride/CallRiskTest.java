@@ -34,4 +34,12 @@ public class CallRiskTest {
     assertEquals("caution", CallRisk.assess("passed", "payment").level());
     assertTrue(CallRisk.assess("unavailable", "money_lost").advice().contains("1930"));
   }
+
+  @Test public void savedAdviceDoesNotFreezeNewRidesAndAnActiveCallAlwaysStopsPayment() {
+    assertEquals(CallProtection.RideCheck.READY, CallProtection.rideCheck(false, "", ""));
+    assertEquals(CallProtection.RideCheck.READY, CallProtection.rideCheck(false, "older", "older"));
+    assertEquals(CallProtection.RideCheck.REVIEW_AGAIN, CallProtection.rideCheck(false, "older", "new"));
+    assertEquals(CallProtection.RideCheck.ACTIVE_CALL, CallProtection.rideCheck(true, "older", "older"));
+    assertEquals(CallProtection.RideCheck.ACTIVE_CALL, CallProtection.rideCheck(true, "", ""));
+  }
 }

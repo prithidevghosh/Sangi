@@ -98,8 +98,9 @@ public final class CallCheckActivity extends Activity {
       text(result.optString("reason") + " " + result.optString("guidance"), 18, false)
           .setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
     }
-    if (result.optBoolean("paymentHold")) {
-      text("Sangi has paused paid actions on this phone.", 16, false);
+    if (result.optBoolean("paymentHold"))
+      text("Sangi pauses ride requests during a call.", 16, false);
+    if (result.optBoolean("warningOpen")) {
       button("I’ve ended the call and checked independently", true, () -> {
         if (!CallProtection.clearAfterCall(this)) { notice("End the call before clearing this warning."); return; }
         getSystemService(NotificationManager.class).cancel(SangiCallScreeningService.NOTICE);

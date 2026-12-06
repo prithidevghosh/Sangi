@@ -24,7 +24,7 @@ RBI describes vishing, credential collection and remote-access scams. TRAI advis
 
 ## State and safeguards
 
-A carrier warning or user-reported risk sets a local payment hold. Sangi checks it at the paid ride tap and at Uber’s final pickup confirmation. The warning survives a new call or process restart. A later “I’m unsure” retains an unresolved high-risk warning. The person clears it explicitly after the call ends and they check independently.
+Sangi checks for an active call immediately before requesting a ride and before confirming Uber’s final pickup. A new warning after either question invalidates that answer and requires fresh approval. Old checklist entries, including entries saved by older app versions, remain available for advice when starting a later ride. The person can mark a saved warning as checked after hanging up.
 
 The optional trusted callback number is entered separately while off-call. Sangi opens a dialer preview for the person to review. It never populates that field from a caller or shared message. RBI recommends obtaining contact numbers from an official source. [RBI guidance on independent contact details](https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=57244)
 

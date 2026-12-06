@@ -38,6 +38,7 @@ final class RideFlow {
   String query = "", chosen = "", pickup = "", fare = "", product = "";
   List<String> shown = List.of();
   String chosenPickup = "", locatedAddress = "", previousDrop = "";
+  String reviewedCallWarning = "";
   String finalPickupId = "", finalAddress = "", finalPin = "";
   CurrentPickup.Request locationRequest;
   long deadline;
@@ -678,6 +679,7 @@ final class RideFlow {
           fare = offer.fare();
           pickup = observedPickup;
           deadline = SystemClock.elapsedRealtime() + 90000;
+          reviewedCallWarning = CallProtection.warningAtReview(ctx);
           stage = Stage.REVIEW;
           rememberRideState("quote_only");
           message(product + " · " + fare + "\n" + pickup + " → " + chosen);
@@ -749,8 +751,15 @@ final class RideFlow {
       cb.send(json("ok", false, "noTap", true, "changedFare", fare));
       return;
     }
-    if (CallProtection.blocksPayment(ctx)) {
-      cb.send(json("ok", false, "noTap", true, "message", "Ride booking is paused. Check call protection in Sangi before asking for a fresh quote."));
+    var callCheck = CallProtection.rideCheck(ctx, reviewedCallWarning);
+    if (callCheck == CallProtection.RideCheck.ACTIVE_CALL) {
+      cb.send(json("ok", false, "noTap", true, "message", "The phone is currently in a call. End the call before requesting a ride. No ride was requested."));
+      return;
+    }
+    if (callCheck == CallProtection.RideCheck.REVIEW_AGAIN) {
+      reviewedCallWarning = CallProtection.warningAtReview(ctx);
+      cb.send(json("ok", false, "noTap", true, "reviewInterrupted", true,
+          "message", "A new call warning interrupted the fare review. Ask again before requesting this ride."));
       return;
     }
     if (!quietSinceReview(a)) {
@@ -782,6 +791,7 @@ final class RideFlow {
 
   void askFinalPickup(RideAccess.Screen.FinalPickup spot, Reply cb) {
     stage = Stage.FINAL_PICKUP;
+    reviewedCallWarning = CallProtection.warningAtReview(ctx);
     finalPickupId = UUID.randomUUID().toString();
     finalAddress = spot.address();
     finalPin = spot.pin();
@@ -806,8 +816,13 @@ final class RideFlow {
       askFinalPickup(spot, cb);
       return;
     }
-    if (CallProtection.blocksPayment(ctx)) {
-      cb.send(json("ok", false, "state", "final_pickup_held", "message", "Pickup confirmation is paused. Check call protection and review the pickup in Uber."));
+    var callCheck = CallProtection.rideCheck(ctx, reviewedCallWarning);
+    if (callCheck == CallProtection.RideCheck.ACTIVE_CALL) {
+      cb.send(json("ok", false, "state", "final_pickup_held", "message", "The phone is currently in a call. End it before confirming the pickup in Uber."));
+      return;
+    }
+    if (callCheck == CallProtection.RideCheck.REVIEW_AGAIN) {
+      askFinalPickup(spot, cb);
       return;
     }
     if (!quietSinceReview(args)) {

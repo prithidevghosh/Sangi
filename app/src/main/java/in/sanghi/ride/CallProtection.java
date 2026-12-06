@@ -22,8 +22,19 @@ public final class CallProtection {
         || (Build.VERSION.SDK_INT >= 33 && (mode == AudioManager.MODE_CALL_REDIRECT || mode == AudioManager.MODE_COMMUNICATION_REDIRECT));
   }
 
-  public static boolean blocksPayment(Context c) {
-    return inCall(c) || store(c).getBoolean("hold", false);
+  enum RideCheck { READY, ACTIVE_CALL, REVIEW_AGAIN }
+
+  static String warningAtReview(Context c) {
+    return store(c).getString("warningEvent", "");
+  }
+
+  static RideCheck rideCheck(boolean activeCall, String reviewed, String current) {
+    if (activeCall) return RideCheck.ACTIVE_CALL;
+    return !current.isEmpty() && !current.equals(reviewed) ? RideCheck.REVIEW_AGAIN : RideCheck.READY;
+  }
+
+  static RideCheck rideCheck(Context c, String reviewed) {
+    return rideCheck(inCall(c), reviewed, warningAtReview(c));
   }
 
   static boolean roleHeld(Context c) {
@@ -50,8 +61,10 @@ public final class CallProtection {
   }
 
   private static void rememberWarning(Context c, SharedPreferences.Editor edit, CallRisk.Finding result) {
-    if (result.level().equals("no_signal")
-        || (store(c).getString("holdLevel", "").equals("high") && !result.level().equals("high"))) return;
+    if (result.level().equals("no_signal")) return;
+    // The saved advice and an interruption of this particular approval are separate facts.
+    edit.putString("warningEvent", java.util.UUID.randomUUID().toString());
+    if (store(c).getString("holdLevel", "").equals("high") && !result.level().equals("high")) return;
     edit.putBoolean("hold", true).putString("holdLevel", result.level())
         .putString("holdReason", result.reason()).putString("holdAdvice", result.advice());
   }
@@ -84,7 +97,7 @@ public final class CallProtection {
     };
     return RideFlow.json("ok", true, "state", "call_guidance", "source", "voice_interpretation",
         "level", risk.level(), "reason", conditional, "guidance", risk.advice(),
-        "interpretedRequest", request, "paymentHold", store(c).getBoolean("hold", false), "callAudioCaptured", false);
+        "interpretedRequest", request, "paymentHold", inCall(c), "callAudioCaptured", false);
   }
 
   public static JSONObject latest(Context c) {
@@ -98,11 +111,14 @@ public final class CallProtection {
           "An earlier warning is still open. " + p.getString("holdReason", ""),
           p.getString("holdAdvice", "Verify independently before paying."));
     }
+    boolean active = inCall(c);
     boolean observed = p.contains("screenedAt") || p.contains("report");
     return RideFlow.json("ok", true, "state", observed ? "call_assessed" : "no_call_evidence",
         "level", risk.level(), "reason", risk.reason(), "guidance", risk.advice(),
         "screenedAt", p.getLong("screenedAt", 0), "reportedAt", p.getLong("reportedAt", 0),
-        "paymentHold", p.getBoolean("hold", false), "carrierSignal", carrier,
+        "paymentHold", active, "warningOpen", unresolved, "activeCall", active, "carrierSignal", carrier,
+        "instruction", active ? "The phone is in call mode. Do not request a ride during a call."
+            : "Describe saved warnings as past observations. They do not block a new ride. Never claim fraud was proved.",
         "userReported", report, "callAudioCaptured", false);
   }
 
