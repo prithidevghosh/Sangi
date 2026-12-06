@@ -102,7 +102,7 @@ public final class RideAccess extends AccessibilityService {
     }
 
     void visit(AccessibilityNodeInfo n, int d) {
-      if (n == null || d > 28 || nodes.size() >= 650 || !n.isVisibleToUser()) return;
+      if (n == null || d > 64 || nodes.size() >= 650 || !n.isVisibleToUser()) return;
       nodes.add(n);
       for (int i = 0; i < n.getChildCount(); i++) visit(n.getChild(i), d + 1);
     }
@@ -124,10 +124,20 @@ public final class RideAccess extends AccessibilityService {
       return null;
     }
 
+    static boolean inside(AccessibilityNodeInfo n, String resource) {
+      for (int i = 0; n != null && i < 6; i++, n = n.getParent()) {
+        String id = str(n.getViewIdResourceName());
+        if (id.equals(resource) || id.endsWith(":id/" + resource)) return true;
+      }
+      return false;
+    }
+
     AccessibilityNodeInfo dropField() {
       var candidates = new ArrayList<AccessibilityNodeInfo>();
       for (var n : nodes)
         if (n.isEditable() && !n.isPassword()) {
+          if (inside(n, "ub__location_edit_search_pickup_edit")) continue;
+          if (inside(n, "ub__location_edit_search_destination_edit")) return n;
           String hint =
               (str(n.getHintText())
                       + " "
@@ -164,8 +174,28 @@ public final class RideAccess extends AccessibilityService {
     List<Row> options(String query) {
       if (dropField() == null) return List.of();
       var matched = new LinkedHashMap<String, Row>();
+      boolean hasUberResults = nodes.stream().anyMatch(n ->
+          str(n.getViewIdResourceName()).endsWith(":id/ub__text_search_v2_results"));
       for (var r : rows) {
         var n = r.action;
+        if (hasUberResults) {
+          if (!inside(n, "ub__text_search_v2_results")) continue;
+          // Uber's result button contains a full description plus separate name,
+          // distance and address children. Distances can change between snapshots.
+          String description = str(n.getContentDescription());
+          for (var child : nodes) {
+            String title = str(child.getText());
+            if (title.isEmpty() || !description.startsWith(title + ", ")) continue;
+            var parent = child.getParent();
+            for (int depth = 0; parent != null && depth < 8; depth++, parent = parent.getParent()) {
+              if (!parent.equals(n)) continue;
+              String label = title + " · " + description.substring(title.length() + 2);
+              if (matched.size() < 4) matched.putIfAbsent(label, new Row(n, label));
+              break;
+            }
+          }
+          continue;
+        }
         String id = str(n.getViewIdResourceName()).toLowerCase(Locale.ROOT);
         boolean list = false;
         for (int i = 0; i < 4 && n != null; i++, n = n.getParent()) {

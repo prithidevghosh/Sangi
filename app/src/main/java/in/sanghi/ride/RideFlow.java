@@ -145,6 +145,10 @@ final class RideFlow {
         () -> {
           var s = screen();
           if (s == null) return false;
+          if (s.has("(?iu)enter pickup (?:location|point)") && s.has("(?iu)location sharing disabled.*")) {
+            finishError(cb, "Uber needs a pickup. Enter a pickup in Uber or turn on Location, then ask me again.");
+            return true;
+          }
           var field = s.dropField();
           if (field == null) {
             if (!opened[0]) {
@@ -158,8 +162,9 @@ final class RideFlow {
           }
           if (!typed[0]) {
             previous[0] = labels(s.options(address)).toString();
-            if (address.contentEquals(RideAccess.str(field.getText()))) previous[0] = "";
-            typed[0] = s.setAddress(field, address);
+            boolean alreadyEntered = address.contentEquals(RideAccess.str(field.getText()));
+            if (alreadyEntered) previous[0] = "";
+            typed[0] = alreadyEntered || s.setAddress(field, address);
             wrote[0] = SystemClock.elapsedRealtime();
             return false;
           }
