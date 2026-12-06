@@ -15,6 +15,7 @@ public final class Fixture extends Activity {
   LinearLayout page, results;
   String query = "", chosen = "", product = "Uber Go", state = "home";
   int price = 184;
+  boolean compareFares;
   String pickup = "Lake Road Gate 2";
   boolean multi, missingPickup, unknownResult, replaceOptions, submitted;
   final Handler ui = new Handler(Looper.getMainLooper());
@@ -42,6 +43,8 @@ public final class Fixture extends Activity {
           .putBoolean("missingPickup", getIntent().getBooleanExtra("missingPickup", false))
           .putBoolean("unknown", getIntent().getBooleanExtra("unknown", false))
           .commit();
+    compareFares = flags.getBoolean("compareFares", false);
+    if (compareFares) product = "Auto";
     multi = flags.getBoolean("multi", false);
     missingPickup = flags.getBoolean("missingPickup", false);
     unknownResult = flags.getBoolean("unknown", false);
@@ -158,11 +161,33 @@ public final class Fixture extends Activity {
     text("Destination: " + chosen);
   }
 
+  void fareList() {
+    var scroll = new ScrollView(this);
+    scroll.setId(R.id.order_selection_order_list);
+    page.addView(scroll, -1, 230);
+    var list = new LinearLayout(this);
+    list.setOrientation(1);
+    scroll.addView(list);
+    String[] products = {"Auto", "Uber Go", "Premier", "Uber Moto", "Go Sedan"};
+    int[] fares = {125, 210, 310, 74, 280};
+    for (int i = 0; i < products.length; i++) {
+      String name = products[i];
+      var row = new Button(this);
+      row.setAllCaps(false);
+      row.setText(name + (i == 3 ? " · 2–5 min" : "") + " · ₹" + fares[i]);
+      if (i == 0) row.setContentDescription("Auto,Fare ₹125,4 minutes");
+      row.setSelected(name.equals(product));
+      row.setOnClickListener(v -> { product = name; quote(); });
+      list.addView(row, -1, 180);
+    }
+  }
+
   void quote() {
     state = "quote";
     base();
     route();
-    for (String p : new String[] {"Uber Go", "Uber Auto"}) {
+    if (compareFares) fareList();
+    else for (String p : new String[] {"Uber Go", "Uber Auto"}) {
       var b =
           button(
               p + " · ₹" + (p.equals("Uber Go") ? price : price - 40),

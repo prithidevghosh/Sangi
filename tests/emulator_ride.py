@@ -25,6 +25,7 @@ TALK_BUTTON = "Talk to Sangi"
 SCENARIOS = (
     "success",
     "fare_change",
+    "compare_fares",
     "wrong_address",
     "decline",
     "missing_pickup",
@@ -159,6 +160,7 @@ def prepare(case, first):
     # Android can discard launch extras when another task quickly becomes foreground.
     flags = {
         "multi": case == "multi_step",
+        "compareFares": case == "compare_fares",
         "missingPickup": case == "missing_pickup",
         "unknown": case == "uncertain",
     }
@@ -298,10 +300,13 @@ async def exercise(ws, case):
                 await asyncio.gather(feed, return_exceptions=True)
             shell("settings", "put", "secure", "location_mode", old_mode)
     else:
-        await user("Book a ride to the Blue Peacock Library")
-        options = await tool(
-            "search_destination", {"address": "Blue Peacock Library"}, "search"
-        )
+        search = {"address": "Blue Peacock Library"}
+        if case == "compare_fares":
+            await user("लाइब्रेरी के लिए बाइक और सेडान का किराया कितना है?")
+            search["fare_only"] = True
+        else:
+            await user("Book a ride to the Blue Peacock Library")
+        options = await tool("search_destination", search, "search")
     assert options.get("state") == "choose_destination", options
     assert options["options"] == [
         "Blue Peacock Library · North Gate, Bengaluru",
@@ -325,6 +330,21 @@ async def exercise(ws, case):
     quote = await tool(
         "confirm_destination", {"number": 2, "ticket": options["ticket"]}, "pick"
     )
+    if case == "compare_fares":
+        assert quote["state"] == "choose_vehicle", quote
+        assert quote["fares"] == {"Auto": "₹125", "Uber Go": "₹210", "Premier": "₹310",
+                                  "Uber Moto": "₹74", "Go Sedan": "₹280"}, quote
+        for wanted, label in [("bike", "Uber Moto"), ("sedan", "Go Sedan")]:
+            await spoken_question()
+            await user("I would like the " + wanted)
+            reviewed = await tool("choose_ride_vehicle", {"ticket": quote["ticket"], "vehicle": wanted}, wanted)
+            assert reviewed["state"] == "review" and reviewed["vehicle"] == label, reviewed
+            await spoken_question()
+            await user("What are the other prices?")
+            quote = await tool("list_ride_fares", {}, "refresh-" + wanted)
+            assert quote["fares"][label] == reviewed["fare"], quote
+            assert counts() == 0
+        return received
     if case in ("wrong_address", "missing_pickup"):
         assert not quote["ok"] and counts() == 0, quote
         return received
