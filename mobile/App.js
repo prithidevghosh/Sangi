@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, Alert, Animated, AppState, Image, PermissionsAndroid, Pressable, ScrollView,
+  AccessibilityInfo, Alert, AppState, Image, PermissionsAndroid, Pressable, ScrollView,
   StatusBar, StyleSheet, Text, TextInput, useWindowDimensions, View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { requireNativeModule } from 'expo-modules-core';
+import { requireNativeModule, requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import SettingsScreen from './SettingsScreen';
 
 const Ride = requireNativeModule('SanghiRide');
+const Wave = requireOptionalNativeModule('SangiWave') ? requireNativeViewManager('SangiWave') : null;
 const ink = '#1e3251';
 const apricot = '#fde2c2';
 const ivory = '#fff9ef';
@@ -23,7 +24,6 @@ function DialSymbol({active}) {
 }
 
 function VoiceDial({active, disabled, label, onPress, detail}) {
-  const pulse = useRef(new Animated.Value(0)).current;
   const [reduceMotion, setReduceMotion] = useState(true);
   useEffect(() => {
     let mounted = true;
@@ -31,26 +31,16 @@ function VoiceDial({active, disabled, label, onPress, detail}) {
     const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
     return () => { mounted = false; sub.remove(); };
   }, []);
-  useEffect(() => {
-    if (!active || reduceMotion) return;
-    const animation = Animated.sequence([
-      Animated.timing(pulse, {toValue: 1, duration: 1150, useNativeDriver: true}),
-      Animated.timing(pulse, {toValue: 0, duration: 1150, useNativeDriver: true}),
-    ]);
-    animation.start();
-    return () => { animation.stop(); pulse.setValue(0); };
-  }, [active, reduceMotion, pulse]);
   return <>
     <Pressable accessibilityRole="button" accessibilityLabel={label}
       accessibilityState={{disabled}} disabled={disabled} onPress={onPress}
       style={styles.dialButton}>
       {({pressed}) => <>
         <View style={styles.dialRow}>
+          {active && Wave && !reduceMotion &&
+            <Wave pointerEvents="none" importantForAccessibility="no-hide-descendants" style={styles.wave} />}
           <View style={[styles.touch, pressed && styles.depressed, disabled && styles.disabled]}>
-            {active && <Animated.View pointerEvents="none" style={[styles.halo, {
-              opacity: pulse.interpolate({inputRange: [0, 1], outputRange: [0.36, 0.1]}),
-              transform: [{scale: pulse.interpolate({inputRange: [0, 1], outputRange: [1, 1.12]})}],
-            }]} />}
+            {active && (!Wave || reduceMotion) && <View pointerEvents="none" style={styles.halo} />}
             <Image accessible={false} resizeMode="contain" style={styles.dial}
               source={require('./assets/voice-dial.png')} />
             <DialSymbol active={active} />
@@ -194,7 +184,8 @@ const styles = StyleSheet.create({
   callCheck: {minHeight: 48, marginTop: 6, justifyContent: 'center', paddingHorizontal: 18},
   art: {position: 'absolute', width: '100%', height: '100%'},
   dialButton: {width: '100%', alignItems: 'center'},
-  dialRow: {width: '100%', maxWidth: 350, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly'},
+  dialRow: {width: 160, height: 160, alignItems: 'center', justifyContent: 'center'},
+  wave: {position: 'absolute', width: 160, height: 160},
   touch: {width: 118, height: 118, borderRadius: 60, alignItems: 'center', justifyContent: 'center'},
   depressed: {transform: [{translateY: 3}, {scale: .95}]},
   disabled: {opacity: .47},

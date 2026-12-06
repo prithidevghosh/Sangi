@@ -1,1 +1,1 @@
-{"platforms":["android"],"android":{"modules":["in.sanghi.ride.SanghiRideModule"]}}
+{"platforms":["android"],"android":{"modules":["in.sanghi.ride.SanghiRideModule","in.sanghi.ride.SangiWaveModule"]}}

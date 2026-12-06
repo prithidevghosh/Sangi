@@ -7,6 +7,7 @@ import android.os.*;
 public final class Voice extends Service {
   static Voice active;
   volatile String caption = "Connecting · you can start speaking";
+  final VoiceSpectrum spectrum = new VoiceSpectrum();
   LiveSession live;
   RideFlow flow;
 
