@@ -42,6 +42,31 @@ def labels(value, limit):
     )
 
 
+def spoken_places(options, *, pickup=False):
+    """Preserve row order and add only enough address detail to distinguish each place."""
+    variants = []
+    for label in options:
+        title, _, address = label.partition(" · ")
+        short = re.split(r" \| | - ", title, maxsplit=1)[0].strip() or title
+        locality = address.split(",", 1)[0].strip()
+        names = [short, title]
+        if locality:
+            local_name = f"{title}, {locality}"
+            if pickup:
+                names.insert(0, local_name)
+            names.append(local_name)
+        variants.append(list(dict.fromkeys([*names, label])))
+    names = [v[0] for v in variants]
+    # Two terminals or branches can share a display name. Expand just those rows.
+    for _ in range(max(map(len, variants))):
+        keys = [normalize(n) for n in names]
+        for i, key in enumerate(keys):
+            if keys.count(key) > 1 and len(variants[i]) > 1:
+                variants[i].pop(0)
+                names[i] = variants[i][0]
+    return names
+
+
 def error(message, **fields):
     return {"ok": False, "message": message, **fields}
 
@@ -135,7 +160,9 @@ class Ride:
             self.ask("choose_destination")
         return {
             "ok": True, "state": self.state, "ticket": self.ticket, "options": self.options,
-            "instruction": "Read the actual drop-off options and ask which one. When the rider names "
+            "spoken_options": spoken_places(self.options),
+            "instruction": "Ask one short question using spoken_options in order. Mention just the part that "
+                           "distinguishes each choice. Full options are available for clarification. When the rider names "
                            "a listed option, call confirm_destination with its number. If they also "
                            "ask the price, set fare_only true on that same call.",
         }
@@ -143,13 +170,14 @@ class Ride:
     def pending_pickup(self):
         if time.monotonic() >= self.expires:
             self.ask("choose_pickup")
-        if len(self.options) == 1:
-            question = f"Should Uber pick you up at {self.options[0]}?"
+        short = spoken_places(self.options, pickup=True)
+        if len(short) == 1:
+            question = f"Should Uber pick you up at {short[0]}?"
         else:
-            question = "Where should Uber pick you up? " + " or ".join(self.options) + "?"
+            question = "Where should Uber pick you up? " + " or ".join(short) + "?"
         return {
             "ok": True, "state": "choose_pickup", "ticket": self.ticket,
-            "pickup_options": self.options, "saved_destination": self.destination_query,
+            "spoken_options": short, "pickup_options": self.options, "saved_destination": self.destination_query,
             "destination_search": "waiting_for_pickup_confirmation",
             "question_to_ask": question,
             "instruction": "Ask question_to_ask aloud now in the rider’s language. These are pickup addresses. "
@@ -246,7 +274,7 @@ class Ride:
         return {
             **self.ask("review"),
             **self.quote,
-            "instruction": "Read the pickup, destination, vehicle and fare. Wait for a fresh yes.",
+            "instruction": "Ask one natural booking question using the short pickup and drop-off names, exact vehicle and exact fare. Wait for a fresh yes.",
         }
 
     async def handle(self, name, args):

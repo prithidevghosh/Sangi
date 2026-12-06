@@ -26,7 +26,7 @@ FARE_TOOLS = {"book_ride", "ride_status", "set_ride_destination", "search_pickup
 
 TRACE_FIELDS = {
     "address", "pickup", "destination", "number", "options", "vehicle", "fare",
-    "destination_clarification", "pickup_options", "saved_destination", "destination_search", "question_to_ask",
+    "spoken_options", "destination_clarification", "pickup_options", "saved_destination", "destination_search", "question_to_ask",
     "editDestination", "alreadyDisplayed", "waitingFor", "pickupKept", "canListFares", "fare_only", "fares", "products", "pickupRequired", "state", "message", "ok", "noTap", "changedFare",
     "forcePickup", "use_current_pickup", "available", "instruction", "city", "timezone", "country_code", "region",
 }
@@ -211,6 +211,8 @@ class VoiceSession:
         await self.trace("fare_speech_retry", tool=name)
         details = {k: result[k] for k in ("state", "details", "message", "options", "question_to_ask", "fares", "vehicle", "fare", "pickup", "destination")
                    if k in result}
+        if "spoken_options" in result:
+            details["options"] = result["spoken_options"]
         try:
             await self.google.send(json.dumps({"realtimeInput": {"text": (
                 "Voice delivery reminder: speak the last ride tool result aloud now in the rider's "

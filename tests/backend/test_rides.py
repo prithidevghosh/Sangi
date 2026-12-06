@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from backend.rides import Ride
+from backend.rides import Ride, spoken_places
 from backend.store import BookingStore
 
 
@@ -28,6 +28,17 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
             "fare": "₹100",
         }
         self.ticket = self.ride.ask("review")["ticket"]
+
+    def test_speech_shortens_distinct_places_and_keeps_branch_differences(self):
+        self.assertEqual(spoken_places([
+            "Terminal 2 · International Airport, Bengaluru, Karnataka",
+            "Chaayos Cafe | Airport Arrivals · Ground, Bengaluru, Karnataka",
+            "Watch Store - Airport T2 · Bengaluru, Karnataka",
+        ]), ["Terminal 2", "Chaayos Cafe", "Watch Store"])
+        self.assertEqual(spoken_places(["Airport · Terminal 1, Bengaluru", "Airport · Terminal 2, Bengaluru"]),
+                         ["Airport, Terminal 1", "Airport, Terminal 2"])
+        self.assertEqual(spoken_places(["16, Cross Road · Park Layout, City, State"], pickup=True),
+                         ["16, Cross Road, Park Layout"])
 
     def test_rider_can_interrupt_pickup_prompt_but_not_fare_approval(self):
         for state in ["choose_pickup", "choose_vehicle", "review"]:
