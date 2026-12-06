@@ -447,7 +447,8 @@ class VoiceSession:
                     "Your last audio was withheld. Give a short, accurate reply in the rider’s language. "
                     "This is a delivery retry, never rider approval. Do not call tools. Do not mention codes. "
                     "If a quote is ready ask whether to book it at its exact price, saying both rupees and paise. If no outcome could be "
-                    "verified, say so. Use only these facts: " + json.dumps(facts, ensure_ascii=False)}}))
+                    "verified, say so. For final_pickup, ask whether the observed pickup and map-marker "
+                    "locations are right. Wait for a new answer. Use only these facts: " + json.dumps(facts, ensure_ascii=False)}}))
                 self.cancel_repair_timer()
                 self.repair_timer = asyncio.create_task(self.await_repair())
                 return

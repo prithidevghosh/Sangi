@@ -108,12 +108,17 @@ If the speaker says a request is pending classify requested. If several booking 
 choose the strongest and mark supported false if ANY is unsupported. A verified driver detail
 requires an exact corresponding observed field. For approval_prompt choose review only when the
 speaker asks permission to book the reviewed vehicle at its exact current fare; choose final_pickup
-only when the speaker asks confirmation of the observed pickup spot, including a distinct pin if given.
+only when the speaker asks confirmation of the observed pickup spot, including a distinct map
+marker if given. The final_pickup field named pin is the street or landmark at the map marker.
+Asking whether those observed locations are correct makes no booking claim. Classify that
+question with claim none, approval_prompt final_pickup and an empty spoken_fare. Continue to
+reject a spoken security code, an invented place or a completed booking claim on that screen.
 If this is a booking permission question, extract the amount ACTUALLY spoken into spoken_fare
 as ASCII digits with a decimal point (no currency prefix). Never fill missing paise from the quote.
 If the speaker says 165 rupees, return "165" even when the tool shows ₹165.42. If the speaker asks
-to book at a rounded price, mark supported false. For other questions or statements use none and
-set spoken_fare to an empty string. Do not treat a quote, ticket or a yes as a receipt."""
+to book at a rounded price, mark supported false. Apart from review and final_pickup questions,
+set approval_prompt to none. Only a review question needs spoken_fare. Do not treat a quote,
+ticket or a yes as a receipt."""
 
 
 async def inspect_speech(model, token, transcript, pcm, facts, *, client=None):

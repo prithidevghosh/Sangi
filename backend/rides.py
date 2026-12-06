@@ -306,8 +306,8 @@ class Ride:
         if self.state != "final_pickup" or time.monotonic() >= self.expires:
             self.ask("final_pickup")
         address, pin = self.final_spot["pickup"], self.final_spot["pin"]
-        question = (f"Uber shows {address}, with the pickup pin on {pin}. Should your driver meet you there?"
-                    if pin else f"Uber shows {address} as the pickup spot. Should your driver meet you there?")
+        question = (f"Pickup at {address}, with the map marker on {pin}. Is that right?"
+                    if pin else f"Should the driver meet you at {address}?")
         return {"ok": True, "state": self.state, "ticket": self.ticket, "pickup": address, "pin": pin,
                 "question_to_ask": question,
                 "instruction": "Ask this pickup question now in the rider's language, including both locations "
@@ -469,6 +469,9 @@ class Ride:
         ):
             return error("Start a fresh review. This decision is no longer valid.")
         if not self.armed or not self.reply.strip():
+            if self.state == "final_pickup":
+                return {**self.final_pickup_prompt(), "ok": False,
+                        "message": "Read the pickup question again and wait for a fresh answer."}
             return error("Wait for a fresh answer after reading the details aloud.")
         heard = normalize(self.reply)
         if heard in {

@@ -112,7 +112,12 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         initial = await self.ride.handle("book_ride", {"ticket": self.ticket})
         self.assertIn("Lake Road", initial["question_to_ask"])
         self.assertNotEqual(self.ticket, initial["ticket"])
-        self.assertFalse((await self.ride.handle("confirm_pickup_spot", {"ticket": initial["ticket"]}))["ok"])
+        self.ride.reply = "yes"  # The previous question did not pass the speech check.
+        repeated = await self.ride.handle("confirm_pickup_spot", {"ticket": initial["ticket"]})
+        self.assertFalse(repeated["ok"])
+        self.assertEqual(repeated["question_to_ask"], initial["question_to_ask"])
+        self.assertEqual(repeated["ticket"], initial["ticket"])
+        self.assertFalse(self.ride.armed)
         self.assertEqual(self.actions, ["submit"])
         self.ride.reply, self.ride.armed = "हाँ यही सही है", True
         changed = await self.ride.handle("confirm_pickup_spot", {"ticket": initial["ticket"]})
