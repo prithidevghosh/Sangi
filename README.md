@@ -4,6 +4,10 @@ Tap the microphone and speak to Sangi in the language you use at home. Gemini Li
 
 <img src="docs/media/sangi-home.png" width="230" alt="Sangi’s native Android home with the illustrated radio and live voice dial">
 
+## Join a family
+
+A family member signs in to the [family dashboard](https://sangi-family-664194789678.us-central1.run.app/family/), adds the elder, and shows them the invitation. On the Android phone, tap **Join a family** or **Settings → Manage family sharing**. Scan the QR or enter the 12-character code, check the family name, and tap **Start sharing**. That one invitation unlocks Sangi. The family journal shows the app, action, time and observed outcome. **Stop sharing** disconnects the phone. [Family journal details](docs/family-journal.md)
+
 ## Try Sangi
 
 Open **Sangi → Talk to Sangi**, allow microphone access, and speak first. Gemini detects your spoken language on each turn. You can switch languages or ask for a particular reply language. [Google’s supported voice languages](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/live-api/configure-language-voice)

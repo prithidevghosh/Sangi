@@ -12,6 +12,9 @@ import org.json.JSONObject;
 
 final class Backend {
   static final OkHttpClient http = client();
+  // Family writes use single-use invitations or stable event IDs. Recover stale
+  // pooled connections without changing the retry policy for ride actions.
+  private static final OkHttpClient journal = http.newBuilder().retryOnConnectionFailure(true).build();
 
   private static OkHttpClient client() {
     var builder =
@@ -78,7 +81,8 @@ final class Backend {
         data == null
             ? null
             : RequestBody.create(MediaType.get("application/json"), data.toString());
-    try (var r = http.newCall(b.method(method, body).build()).execute()) {
+    var transport = path.startsWith("/v1/family/") ? journal : http;
+    try (var r = transport.newCall(b.method(method, body).build()).execute()) {
       if (!r.isSuccessful()) {
         String message =
             switch (r.code()) {

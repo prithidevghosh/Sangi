@@ -76,4 +76,4 @@ jobs:
         run: |
           PYTHONPATH=.:tests python -m uvicorn family_preview:app --port 18791 --timeout-keep-alive 90 &
           SANGI_FAMILY_API=http://127.0.0.1:18791 VITE_FAMILY_TEST_AUTH=1 npm --prefix backend/dashboard run dev -- --port 4187 --strictPort &
-          npx --yes firebase-tools@14 emulators:exec --config tests/family-firebase.json --project demo-sangi --only auth,firestore 'cd backend/dashboard && npx playwright test'
+          npx --yes firebase-tools@14 emulators:exec --config tests/family-firebase.json --project demo-sangi --only auth,firestore 'FIRESTORE_EMULATOR_HOST=127.0.0.1:18089 python -m unittest discover -s tests/backend -p test_family_device.py && cd backend/dashboard && npx playwright test'

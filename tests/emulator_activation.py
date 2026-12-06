@@ -66,11 +66,11 @@ def exercise(serial, tls_dir):
                     adb("shell", "input", "tap", str((x+r)//2), str((y+b)//2))
                     open_home()
                     continue
-            bounds = next((n.get("bounds") for n in nodes if (n.get("class") == "android.widget.EditText" if field else n.get("text", "").casefold() == text.casefold())
+            bounds = next((n.get("bounds") for n in nodes if (n.get("class") == "android.widget.EditText" if field else text.casefold() in (n.get("text", "").casefold(), n.get("content-desc", "").casefold()))
                            and n.get("enabled") == "true" and (not tap or n.get("clickable") == "true")), None)
-            if field and attempt in (2, 5) and "Activate this phone" in labels and bounds is None:
+            if field and attempt in (2, 5) and "Join a family" in labels and bounds is None:
                 # A cold emulator can expose the home layout before its first tap is dispatched.
-                control("Activate this phone", tap=True)
+                control("Join a family", tap=True)
             if bounds:
                 if tap:
                     x, y, right, bottom = map(int, re.findall(r"\d+", bounds))

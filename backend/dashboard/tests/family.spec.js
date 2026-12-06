@@ -1,12 +1,16 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { test, expect } from "@playwright/test";
 
-test.use({ channel: "chrome", baseURL: "http://127.0.0.1:4187" });
+const site = process.env.FAMILY_TEST_SITE || "http://127.0.0.1:4187";
+const android = process.env.SANGI_ANDROID_SERIAL;
+test.use({ channel: "chrome", baseURL: site });
 test("phone onboarding, single-use pairing, private daily journal and disconnect", async ({
   page,
   request,
   browser,
 }) => {
-  const api = "http://127.0.0.1:18791/v1/family";
+  const api = (process.env.SANGI_FAMILY_API || "http://127.0.0.1:18791") + "/v1/family";
   const headers = { Authorization: "Bearer fixture-only" };
   expect(
     (await (await request.get(api + "/config")).json()).localEmulator,
@@ -15,7 +19,7 @@ test("phone onboarding, single-use pairing, private daily journal and disconnect
     await (await request.get(api + "/device", { headers })).json(),
   ).toEqual({});
   async function enter(tab, name, phone, direct = false, returning = false) {
-    await tab.goto("http://127.0.0.1:4187");
+    await tab.goto(site);
     await expect(
       tab.getByRole("heading", { name: "Sign in to Sangi" }),
     ).toBeVisible();
@@ -68,17 +72,26 @@ test("phone onboarding, single-use pairing, private daily journal and disconnect
     data: { code },
   });
   expect((await preview.json()).family).toBe("Test caregiver");
-  const paired = await request.post(api + "/device", {
-    headers,
-    data: { code },
-  });
-  expect(paired.status()).toBe(200);
-  const { member } = await paired.json();
+  let member;
+  if (android) {
+    // The printed invite is passed directly to the QA phone. The browser observes
+    // the WorkManager event through Firestore and the dashboard's normal refresh.
+    await promisify(execFile)(process.env.PYTHON || "python3",
+      ["../../tests/emulator_family.py", "--serial", android, "--code", code]);
+    ({ member } = await (await request.get(api + "/device", { headers })).json());
+  } else {
+    const paired = await request.post(api + "/device", { headers, data: { code } });
+    expect(paired.status()).toBe(200);
+    ({ member } = await paired.json());
+  }
   try {
     await expect(
       page.getByRole("heading", { name: "Family member connected" }),
     ).toBeVisible({ timeout: 15000 });
     await page.getByLabel("Close dialog").click();
+    if (android) {
+      await expect(page.getByText("Checked a message", { exact: true })).toHaveCount(1, { timeout: 30000 });
+    }
     const event = {
       at: Math.floor(Date.now() / 1000),
       id: crypto.randomUUID(),
@@ -134,4 +147,4 @@ test("phone onboarding, single-use pairing, private daily journal and disconnect
     ).status(),
   ).toBe(409);
 });
-test.setTimeout(90000);
+test.setTimeout(android ? 180000 : 90000);

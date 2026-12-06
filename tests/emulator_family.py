@@ -28,7 +28,10 @@ def exercise(serial, code):
         raise AssertionError(label)
 
     pkg = "in.sanghi.ride.qa"
-    adb("shell", "am", "start", "-a", "in.sanghi.ride.OPEN_SETTINGS", "-n", pkg+"/in.sanghi.ride.Home")
+    adb("shell", "pm", "clear", pkg)
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    adb("shell", "wm", "dismiss-keyguard")
+    adb("shell", "am", "start", "-W", "-a", "in.sanghi.ride.OPEN_SETTINGS", "-n", pkg+"/in.sanghi.ride.Home")
     tap("Manage family sharing")
     tap("Pairing code")
     adb("shell", "input", "text", code)
@@ -44,7 +47,12 @@ def exercise(serial, code):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--serial", required=True)
-    parser.add_argument("--code-file", required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--code-file")
+    source.add_argument("--code")
     args = parser.parse_args()
-    with open(args.code_file) as stream:
-        exercise(args.serial, stream.read().strip())
+    if args.code:
+        exercise(args.serial, args.code)
+    else:
+        with open(args.code_file) as stream:
+            exercise(args.serial, stream.read().strip())
