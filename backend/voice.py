@@ -534,9 +534,6 @@ class VoiceSession:
                 self.played_prefix = self.prefix_size
                 await self.trace("reply_timing", path="verified_ride_phrase", elapsedMs=self.input_elapsed())
             return
-        # A clipped registration cannot be independently transcribed as a whole.
-        if self.evidence.status == "driver_assigned" and self.evidence.details.get("plate"):
-            return
         obs = self.evidence.observation
         if obs.get("ok") is not True:
             return

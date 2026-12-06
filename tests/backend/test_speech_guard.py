@@ -232,3 +232,16 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.session.ride.armed)
         self.assertFalse(self.session.repairing)
         self.assertTrue(any(c.args[0]["type"] == "audio" for c in self.phone.send_json.await_args_list))
+
+    async def test_early_driver_update_cannot_release_a_partial_plate(self):
+        import gzip
+        evidence = self.session.evidence
+        evidence.observe("status", {"ok": True, "state": "driver_assigned", "details": {"driver": "Asha", "plate": "KA01AB2345"}})
+        facts = {**evidence.snapshot("idle"), "audio_opening": True, "opening_phrase_only": True}
+        for answer, expected in [("reject", False), ("assigned", True)]:
+            with self.verdict("none") as post:
+                post.return_value.json.return_value = {"candidates": [{"content": {"parts": [{"text": json.dumps(answer)}]}}]}
+                self.assertEqual((await inspect_speech(self.session.model, "t", "", self.pcm, facts))[0], expected)
+            body = json.loads(gzip.decompress(post.await_args.kwargs["content"]))
+            self.assertNotIn("2345", body["contents"][0]["parts"][0]["text"])
+            self.assertIn("Reject any portion of a registration", body["systemInstruction"]["parts"][0]["text"])

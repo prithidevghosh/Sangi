@@ -214,6 +214,9 @@ async def inspect_speech(model, token, transcript, pcm, facts, *, client=None):
                                      "approval_prompt": {"type": "STRING", "enum": ["none", "review", "final_pickup"]}}}
     expected_plate = None
     instruction = SYSTEM
+    plate_free_opening = bool(facts.get("audio_opening") and facts.get("observed_driver_details", {}).get("plate"))
+    if plate_free_opening:
+        facts = {**facts, "observed_driver_details": {k: v for k, v in facts["observed_driver_details"].items() if k != "plate"}}
     if facts.get("opening_phrase_only"):
         instruction = PREFIX_SYSTEM
         # The phone's place and fare fields are evidence. A suggested booking
@@ -252,6 +255,11 @@ async def inspect_speech(model, token, transcript, pcm, facts, *, client=None):
         body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
     if facts.get("audio_opening"):
         body["systemInstruction"]["parts"][0]["text"] = AUDIO_OPENING_SYSTEM
+        if plate_free_opening:
+            body["systemInstruction"]["parts"][0]["text"] += (
+                " Only release an observed driver name, car, ETA or true assignment. "
+                "Reject any portion of a registration (even one letter or digit), plate narration, "
+                "or ambiguous number. The complete plate is checked separately.")
         body["generationConfig"]["responseSchema"] = {"type": "STRING", "enum": ["factual", "requested", "assigned", "reject"]}
         body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
     try:
