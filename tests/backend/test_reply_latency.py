@@ -115,6 +115,43 @@ class ReplyLatencyTest(unittest.IsolatedAsyncioTestCase):
         await self.stream({"inputTranscription": {"text": "Which car?"}})
         self.assertFalse(self.session.receipt_spoken)
 
+    async def test_routine_fares_stream_on_first_frame_with_the_current_language(self):
+        self.session.ride.ask("choose_vehicle")
+        self.session.ride_language = "hi"
+        result = {"ok": True, "state": "choose_vehicle", "fares": {"Bike Saver": "₹141.41"}}
+        self.session.evidence.observe("list_fares", result)
+        await self.session.respond("lookup", "list_ride_fares", result)
+        delivered = json.loads(self.session.google.send.await_args.args[0])["toolResponse"]["functionResponses"][0]
+        self.assertEqual(delivered["response"]["response_language"], "hi")
+        await self.stream({"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "AAA="}}]}})
+        self.assertEqual(len(self.frames()), 1)
+        self.assertTrue(self.session.ride.armed)  # only the non-paying vehicle choice
+        await self.stream({"turnComplete": True})
+        self.session.inspect_speech.assert_not_awaited()
+        self.assertIsNone(self.session.routine_version)
+
+    async def test_price_comparison_cannot_enable_streaming_for_a_payment_or_booking_result(self):
+        for state, tool in [("review", "choose_ride_vehicle"), ("final_pickup", "confirm_pickup"),
+                            ("idle", "book_ride"), ("idle", "ride_status")]:
+            self.session.ride.ask(state)
+            await self.session.respond("step", tool, {"ok": True, "state": state})
+            self.assertIsNone(self.session.routine_version)
+        self.session.ride.ask("fare_lookup")
+        self.session.evidence.observe("submit", {"ok": False})
+        await self.session.respond("stale", "confirm_destination", {"ok": False, "state": "UNCERTAIN"})
+        self.assertIsNone(self.session.routine_version)
+        self.session.clear_fare_speech()
+
+    async def test_waiting_for_device_fares_does_not_play_or_audit_model_filler(self):
+        self.session.ride.state = "fare_lookup"
+        self.session.pending["lookup"] = object()
+        await self.stream({"outputTranscription": {"text": "Just a moment."},
+                           "modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "AAA="}}]},
+                           "turnComplete": True})
+        self.assertFalse(self.frames())
+        self.assertIsNone(self.session.delivery)
+        self.session.inspect_speech.assert_not_awaited()
+
     async def test_confirmed_youtube_selection_speaks_once_before_the_model_replies(self):
         self.session.ride.reply = "First wala play kar"
         self.session.diagnostic_id = "00000000-0000-4000-8000-000000000001"

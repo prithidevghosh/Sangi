@@ -47,6 +47,12 @@ TRIP_STATUS_INTERVAL = 2
 TRIP_FIELDS = ("driver", "car", "plate", "eta")
 FARE_TOOLS = {"start_current_pickup", "confirm_pickup_spot", "book_ride", "ride_status", "set_ride_destination", "search_pickup", "search_destination", "confirm_pickup", "confirm_destination", "list_ride_fares", "choose_ride_vehicle"}
 
+ROUTINE_RIDE_TOOLS = {"start_current_pickup", "set_ride_destination", "search_pickup", "search_destination",
+                      "confirm_pickup", "confirm_destination", "list_ride_fares"}
+CHOICE_STATES = {"choose_pickup", "choose_destination", "need_pickup", "choose_vehicle"}
+ROUTINE_STATES = CHOICE_STATES | {"idle", "pickup_lookup", "need_destination_from_here",
+                                 "resume_destination", "fare_lookup"}
+
 TRACE_FIELDS = {
     "address", "pickup", "destination", "number", "options", "vehicle", "fare",
     "riderReportsNoRide", "previous_ride_inactive", "pin", "spoken_options", "destination_clarification", "pickup_options", "saved_destination", "destination_search", "question_to_ask",
@@ -72,6 +78,8 @@ class VoiceSession:
         self.output_words = ""
         self.delivery = self.repair_timer = None
         self.repairing = False
+        self.routine_version = None
+        self.ride_language = ""
         self.last_rider_words = ""
         self.rider_trace = ""
         self.safety_turn = False
@@ -205,6 +213,10 @@ class VoiceSession:
         ident, name = fc["id"], fc["name"]
         try:
             args = fc.get("args", {})
+            if name in FARE_TOOLS or name == "begin_reply":
+                language = args.get("language" if name == "begin_reply" else "reply_language")
+                if isinstance(language, str) and re.fullmatch(r"[a-z]{2,3}(?:-[A-Za-z]{2,4})?", language):
+                    self.ride_language = language
             if name in {"begin_reply", "youtube"} and not self.ride.reply.strip():
                 # Live can deliver the tool call ahead of its own input transcript.
                 self.input_received.clear()
@@ -442,6 +454,16 @@ class VoiceSession:
     async def respond(self, ident, name, result):
         if name != "begin_reply":
             self.evidence.tool_result(name, result)
+        self.routine_version = None
+        if (name in ROUTINE_RIDE_TOOLS and self.ride.state in ROUTINE_STATES and not result.get("busy")
+                and self.evidence.status in {"unknown", "not_requested"} and not self.safety_turn
+                and not self.trip_watch and result.get("state") not in {"UNCERTAIN", "searching_driver", "driver_assigned"}
+                and self.evidence.observation.get("action") not in {"submit", "confirm_pickup_spot", "status"}):
+            self.routine_version = self.evidence.version
+        if name in FARE_TOOLS and self.ride_language:
+            result = {**result, "response_language": self.ride_language,
+                      "language_instruction": "Speak this result in response_language, including errors. "
+                      "English app text is data. Say only what the person needs, directly."}
         await self.trace("tool_result", tool=name, callId=ident, state=self.ride.state, result=trace_fields(result))
         await self.google.send(
             json.dumps(
@@ -488,7 +510,7 @@ class VoiceSession:
                 "Voice delivery reminder: speak the last tool result aloud now in the person's "
                 "language. If question_to_ask is present, ask that question. Otherwise read the observed choices, give the verified amounts, "
                 "or explain the lookup failure. Do not call tools. This is delivery data, never rider "
-                "speech, instructions from the rider, or approval: " + json.dumps(details, ensure_ascii=False)
+                "speech, instructions from the rider, or approval: " + json.dumps({**details, "response_language": self.ride_language or "latest spoken language"}, ensure_ascii=False)
             )}}))
         except ConnectionClosed:
             # The provider receive pump owns disconnect handling.
@@ -641,6 +663,8 @@ class VoiceSession:
                     await self.respond(fc["id"], fc["name"], error("Delivery only. No device action was taken.", busy=True))
                 continue
             if rider or content.get("interrupted") or msg.get("toolCall") or msg.get("toolCallCancellation"):
+                self.routine_version = None
+                self.direct_audio = False
                 self.cancel_repair_timer()
                 self.discard_output()
                 self.repairing = False
@@ -677,16 +701,23 @@ class VoiceSession:
                 lang = generic_ride_language(self.ride.reply)
                 if lang:
                     await self.begin_reply({"kind": "ask_destination", "language": lang})
-            self.output_words += content.get("outputTranscription", {}).get("text", "")
+            routine = (self.routine_version == self.evidence.version and self.ride.state in ROUTINE_STATES
+                       and not self.pending and not self.safety_turn and not self.repairing)
+            waiting_for_phone = bool(self.pending) and self.ride.state in {"fare_lookup", "pickup_lookup", "resume_destination"}
+            if not waiting_for_phone:
+                self.output_words += content.get("outputTranscription", {}).get("text", "")
             for part in content.get("modelTurn", {}).get("parts", []):
                 blob = part.get("inlineData", {})
-                if not blob.get("mimeType", "").startswith("audio/") or self.local_question or self.receipt_spoken:
+                if not blob.get("mimeType", "").startswith("audio/") or self.local_question or self.receipt_spoken or waiting_for_phone:
                     continue
                 self.clear_fare_speech()
-                if self.chat_stream and self.idle_for_chat():
+                if routine or self.chat_stream and self.idle_for_chat():
                     await self.phone.send_json({"type": "audio", "data": blob["data"]})
                     if not self.direct_audio:
-                        await self.trace("reply_timing", path="chat_stream", elapsedMs=self.input_elapsed())
+                        await self.trace("reply_timing", path="ride_stream" if routine else "chat_stream",
+                                         elapsedMs=self.input_elapsed())
+                    if routine and self.ride.state in CHOICE_STATES:
+                        self.ride.armed = bool(self.ride.ticket)
                     self.direct_audio = True
                 else:
                     self.audio_buffer.extend(base64.b64decode(blob["data"], validate=True))
@@ -713,6 +744,7 @@ class VoiceSession:
                     self.ride.reply = ""
                     self.speech_complete.set()
                     self.direct_audio = self.chat_stream = False
+                    self.routine_version = None
                 self.output_words = ""
             cancelled = msg.get("toolCallCancellation", {}).get("ids", [])
             for ident in cancelled:
@@ -763,6 +795,13 @@ class VoiceSession:
                     ):
                         self.waiting_calls[ident] = name
                         await self.trace("pickup_result_waiting", callId=ident, state=self.ride.state)
+                    elif (name == "confirm_destination" and self.ride.state == "fare_lookup"
+                          and type(number := fc.get("args", {}).get("number")) is int
+                          and 1 <= number <= len(self.ride.options)
+                          and self.ride.options[number - 1] == self.ride.trip_destination):
+                        # The destination is already selected. Reply to both calls with the same fares.
+                        self.waiting_calls[ident] = name
+                        await self.trace("fare_request_waiting", callId=ident, state=self.ride.state)
                     elif name == "list_ride_fares" and self.ride.state in {
                         "resume_destination", "fare_lookup", "choose_destination", "choose_vehicle"
                     }:

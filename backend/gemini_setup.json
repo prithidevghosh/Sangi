@@ -49,10 +49,15 @@
                 "previous_ride_inactive": {
                   "type": "BOOLEAN",
                   "description": "True when the rider says the previous ride is finished, cancelled, or there is no active ride and wants to start a new one. Reuse their requested pickup and destination."
+                },
+                "reply_language": {
+                  "type": "STRING",
+                  "description": "Language code of the user's sentence. For a place name or brief yes keep the last clear language. English app text never changes the reply language."
                 }
               },
               "required": [
-                "address"
+                "address",
+                "reply_language"
               ]
             },
             "behavior": "BLOCKING"
@@ -67,8 +72,15 @@
                 "previous_ride_inactive": {
                   "type": "BOOLEAN",
                   "description": "True when the rider says the previous ride is finished, cancelled, or there is no active ride and wants to start a new one. Reuse their requested pickup and destination."
+                },
+                "reply_language": {
+                  "type": "STRING",
+                  "description": "Language code of the user's sentence. For a place name or brief yes keep the last clear language. English app text never changes the reply language."
                 }
-              }
+              },
+              "required": [
+                "reply_language"
+              ]
             }
           },
           {
@@ -88,10 +100,15 @@
                 "use_current_pickup": {
                   "type": "BOOLEAN",
                   "description": "True only when the rider explicitly wants pickup from their physical location, expressed in any language. Otherwise omit."
+                },
+                "reply_language": {
+                  "type": "STRING",
+                  "description": "Language code of the user's sentence. For a place name or brief yes keep the last clear language. English app text never changes the reply language."
                 }
               },
               "required": [
-                "ticket"
+                "ticket",
+                "reply_language"
               ]
             },
             "behavior": "BLOCKING"
@@ -116,7 +133,7 @@
                 },
                 "reply_language": {
                   "type": "STRING",
-                  "description": "ISO language code of the reply in the rider’s current language. Include it for spoken booking updates."
+                  "description": "Language code of the user's sentence. For a place name or brief yes keep the last clear language. English app text never changes the reply language."
                 }
               },
               "required": [
@@ -145,11 +162,16 @@
                 "fare_only": {
                   "type": "BOOLEAN",
                   "description": "True if the rider asks for a fare with this destination choice."
+                },
+                "reply_language": {
+                  "type": "STRING",
+                  "description": "Language code of the user's sentence. For a place name or brief yes keep the last clear language. English app text never changes the reply language."
                 }
               },
               "required": [
                 "number",
-                "ticket"
+                "ticket",
+                "reply_language"
               ]
             },
             "behavior": "BLOCKING"
@@ -239,7 +261,19 @@
           {
             "name": "list_ride_fares",
             "description": "Refresh and compare the visible Uber fares for the current confirmed trip. Read-only. Use when asking how much another vehicle costs.",
-            "behavior": "BLOCKING"
+            "behavior": "BLOCKING",
+            "parameters": {
+              "type": "OBJECT",
+              "properties": {
+                "reply_language": {
+                  "type": "STRING",
+                  "description": "Language code of the user's sentence. For a place name or brief yes keep the last clear language. English app text never changes the reply language."
+                }
+              },
+              "required": [
+                "reply_language"
+              ]
+            }
           },
           {
             "name": "choose_ride_vehicle",
