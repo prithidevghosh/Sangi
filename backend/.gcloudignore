@@ -1,0 +1,6 @@
+*
+!*.py
+!*.json
+!requirements.txt
+!requirements-pilot.txt
+!Dockerfile
