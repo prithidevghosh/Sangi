@@ -28,7 +28,7 @@ class VertexLive:
     def model(self):
         return (
             f"projects/{self.project}/locations/{self.location}/publishers/google/"
-            "models/gemini-live-2.5-flash-native-audio"
+            "models/gemini-3.8-live"
         )
 
     def access_token(self):

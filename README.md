@@ -76,7 +76,7 @@ gcloud auth application-default login --impersonate-service-account="$SANGI_SERV
 .venv/bin/python -m backend.main
 ```
 
-For future terminals, set `GOOGLE_CLOUD_PROJECT` in the root `.env` file. The backend reads local application default credentials and refreshes access tokens automatically. To change region, set `GOOGLE_CLOUD_LOCATION` to a region supporting `gemini-live-2.5-flash-native-audio`. [Local authentication guide](https://docs.cloud.google.com/docs/authentication/set-up-adc-local-dev-environment) · [Model and regional availability](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/2-5-flash-live-api)
+For future terminals, set `GOOGLE_CLOUD_PROJECT` in the root `.env` file. The backend reads local application default credentials and refreshes access tokens automatically. To change region, set `GOOGLE_CLOUD_LOCATION` to a region supporting `gemini-3.8-live`. [Local authentication guide](https://docs.cloud.google.com/docs/authentication/set-up-adc-local-dev-environment) · [Model and regional availability](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/3-8-live)
 
 Open `https://<Mac-Wi-Fi-IP>:8791/docs` for the OpenAPI reference. The local TLS certificate is under `.sangi-local/cert.pem`. To check readiness with its certificate:
 

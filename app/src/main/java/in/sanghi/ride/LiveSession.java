@@ -143,16 +143,6 @@ final class LiveSession extends WebSocketListener {
     if (!closed.get() && ws != null) ws.send(p.toString());
   }
 
-  // Used only to decide whether to greet. Every live microphone frame goes to Gemini.
-  static boolean hasVoiceLevel(byte[] pcm, int size) {
-    long energy = 0;
-    for (int i = 0; i + 1 < size; i += 2) {
-      int sample = (short) ((pcm[i] & 255) | (pcm[i + 1] << 8));
-      energy += (long) sample * sample;
-    }
-    return energy > (long) (size / 2) * 180 * 180;
-  }
-
   void sendAudio(byte[] pcm, int size) {
     send(json("type", "audio", "data", Base64.encodeToString(pcm, 0, size, Base64.NO_WRAP)));
   }
@@ -197,7 +187,6 @@ final class LiveSession extends WebSocketListener {
                 Log.i(TAG, "Microphone started, echo cancellation=" + echoEnabled);
                 byte[] buf = new byte[1280]; // 40 ms at 16 kHz.
                 ArrayDeque<byte[]> connecting = new ArrayDeque<>();
-                boolean spokeWhileConnecting = false;
                 boolean firstFrame = true;
                 while (!closed.get()) {
                   int n = rec.read(buf, 0, buf.length);
@@ -206,12 +195,10 @@ final class LiveSession extends WebSocketListener {
                   if (!ready) {
                     if (connecting.size() == 500) connecting.removeFirst();
                     connecting.addLast(Arrays.copyOf(buf, n));
-                    spokeWhileConnecting |= hasVoiceLevel(buf, n);
                     continue;
                   }
                   if (firstFrame) {
                     firstFrame = false;
-                    if (!spokeWhileConnecting && !hasVoiceLevel(buf, n)) send(json("type", "greet"));
                     for (byte[] frame : connecting) sendAudio(frame, frame.length);
                     connecting.clear();
                   }

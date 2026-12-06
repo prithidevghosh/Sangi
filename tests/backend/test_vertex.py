@@ -49,7 +49,7 @@ class VertexTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(auth, "Bearer fixture-token")
         self.assertEqual(
             payload["setup"]["model"],
-            "projects/fixture-project/locations/us-central1/publishers/google/models/gemini-live-2.5-flash-native-audio",
+            "projects/fixture-project/locations/us-central1/publishers/google/models/gemini-3.8-live",
         )
         self.assertTrue(payload["setup"]["tools"])
         phone.send_json.assert_awaited_with({"type": "ready"})
