@@ -23,6 +23,8 @@ For rides, enable **Sangi ride assistance** under **Settings**. Uber must be sig
 
 The first phone trial can end by declining the fare. A spoken approval in the real Uber app can dispatch a paid ride.
 
+After reopening Sangi, ask “Did I book the ride or only check the fare?” Sangi checks Uber’s current screen and the saved ride checkpoint. If it cannot read the current outcome, it identifies the last observation or an unresolved booking attempt. Asking for status never requests a ride.
+
 ## How it works
 
 ```mermaid
@@ -46,14 +48,15 @@ Gemini Live streams routine Uber pickup choices, destinations and fare compariso
 ## Music, videos and scam checks
 
 - **YouTube.** Say “Play a morning bhajan on YouTube” or “Show me videos about growing tomatoes.” You can choose a result by number, pause, resume, skip, go back or ask what is playing. Sangi checks the focused YouTube window, video title and advancing playback position. If the player opens without a verified start, Sangi says so. You can ask for an Uber straight away. Android requests temporary audio focus and Sangi continues the destination and fare search. After video playback, a paid tap requires the phone to verify that media stayed quiet from the reviewed price or pickup through your approval.
+- **Personal YouTube phrases.** With a video open in YouTube, say “When I say mera satsang, play today’s upload from this channel.” If the watch page does not expose the channel handle, share the **channel page** to **Open with Sangi**, tap **Use channel**, and say “Remember my shared channel as mera satsang.” The voice backend saves the phrase and YouTube’s permanent channel ID for this device. “Play mera satsang” opens the channel’s newest public upload dated today in India. A channel with several series can publish any of them. If there is no upload today, Sangi offers the newest available upload and waits for a reply. Playback verification needs the expected title, channel handle, and advancing player position. “Forget mera satsang” removes the preference.
 - **Calls.** Tap **Check this call** on the home screen. For ringing alerts on Android 10 or later, choose Sangi as the caller-ID app and allow notifications. During a call, use the touch checklist to report requests for codes, remote access or money. A failed carrier number check raises a spoofing warning. A user-flagged risk pauses Sangi’s paid actions. After hanging up, you can ask Sangi to explain the warning. [Call protection and sources](docs/call-protection.md)
-- **Messages.** Select text in a messaging app and use **Share → Check message with Sangi**. The phone checks the selected text offline and explains the warning sign. “Never share your OTP” and “Tell me your OTP” get different results. For spoken help, describe what the sender wants and leave out the code itself. [Message protection and sources](docs/message-protection.md)
+- **Messages.** Select text in a messaging app and use **Share → Open with Sangi**. The phone checks the selected text offline and explains the warning sign. “Never share your OTP” and “Tell me your OTP” get different results. For spoken help, describe what the sender wants and leave out the code itself. [Message protection and sources](docs/message-protection.md)
 
 The call and message cards use English. Gemini handles supported spoken languages. The text matcher covers specific wording and scripts documented in the message guide. An inconclusive result leaves the sender’s identity unknown. On-device screening and shared-text checks make zero model calls. A voice explanation uses the regular Live and speech-verification path.
 
 ## Hosted Android pilot
 
-The signed ARM64 APK in `dist/Sangi-Pilot.apk` uses Sangi's Cloud Run API in project `sangi-516818`. Give each tester the APK and one unused invite. They install the app, enter the invite once, then grant microphone and Android accessibility access for ride assistance. Uber must be installed and signed in for actual rides. Reinstalling or clearing app data requires a new invitation. The same APK runs against Cloud Run on a local phone or emulator with the Mac backend and Metro stopped.
+The signed ARM64 APK in `dist/Sangi-Pilot.apk` uses Sangi's Cloud Run API in project `sangi-516818`. Give each tester the APK and one unused invite. They install the app, enter the invite once, then grant microphone and Android accessibility access for ride assistance. Uber must be installed and signed in for actual rides. Reinstalling or clearing app data requires a new invitation. The same APK runs against Cloud Run on a local phone or emulator with the Mac backend stopped.
 
 The Cloud Run service uses the attached `sangi-voice` account to open Vertex Live sessions. Firestore stores invite redemptions, device identities, renewable session leases and pending booking operations. An activated tester can start another voice session whenever the previous one ends.
 
@@ -104,27 +107,19 @@ curl --cacert .sangi-local/cert.pem "https://$(ipconfig getifaddr en0):8791/read
 
 ## Develop on Android
 
-Use Node.js 22 or 24, Android Studio’s JDK, Android SDK 36, NDK 28.2.13676358 and CMake 3.22.1. Configure the backend **before building** so the development APK trusts the correct server and has its scoped device credential. The example targets ARM64 phones.
+Configure the backend before building so the development APK trusts the correct server and has its scoped device credential. From the repository root, use Android Studio’s JDK and Android SDK 36.
 
 ```sh
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 export ANDROID_HOME="$HOME/Library/Android/sdk"
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
-cd mobile
-npm ci
-npx expo prebuild --platform android --no-install
-(cd android && ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a)
-npm start -- --port 8081
+./gradlew :app:assembleDebug
+adb -d install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-For the first install, run the following in another terminal at the repository root. Scan the setup image from **Developer options → Wireless debugging → Pair device with QR code** on Android 11+. An authorised USB device can use `--device SERIAL` instead.
+For wireless development on Android 11+, install `tools/requirements.txt` and run `tools/live_phone.py` with the development Python environment. It pairs one phone and rebuilds the native app when its sources change.
 
-```sh
-.venv/bin/pip install -r tools/requirements.txt
-.venv/bin/python tools/expo_phone.py --server "http://$(ipconfig getifaddr en0):8081"
-```
-
-After installation, the **Expo project QR** opens Sangi’s custom client. Fast Refresh updates React Native UI edits. Keep the backend and Metro running. Native accessibility and audio-service changes need a new development build. Expo Go does not include Sangi’s native Uber service. [Expo development builds](https://docs.expo.dev/develop/development-builds/use-development-builds/)
+For a hosted pilot update, set `SANGI_API_ORIGIN` to the pilot Cloud Run origin, run `./gradlew :app:assembleRelease`, and sign the resulting unsigned APK with the existing pilot signing key before distributing it. The release keeps the original pilot package ID and reads the installation’s existing activation state.
 
 ## Test it
 
@@ -140,10 +135,9 @@ The Android suite exercises the client, backend, microphone transport and a sepa
 | Directory | Responsibility |
 |---|---|
 | `backend/` | HTTP API, WebSocket sessions, Gemini integration, ride decisions and persistent booking interlock |
-| `app/` | Shared Android audio, accessibility execution, foreground and fare checks |
-| `mobile/` | Expo development client, React Native screen and native bridge |
+| `app/` | Native Android UI, audio, accessibility execution, foreground and fare checks |
 | `ride-fixture/`, `tests/` | Isolated Android ride app, emulator harness and backend tests |
-| `tools/` | Local TLS configuration, development-client installation and QR generation |
+| `tools/` | Local TLS configuration, native app installation and QR generation |
 
 The optional LAN development backend provisions one identity for a trusted phone. The hosted pilot pairs each installation individually.
 

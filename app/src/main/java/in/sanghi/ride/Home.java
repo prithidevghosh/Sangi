@@ -22,6 +22,8 @@ public final class Home extends Activity {
 
   static final int INK = 0xff293d64, PAPER = 0xfffaf4e8, MUTED = 0xff525b64, RULE = 0xffc9c1af;
   private TextView status, details, button, setup;
+  private VoiceWaveView wave;
+  private ImageView dialIcon;
   private Typeface serif;
   private final Handler ui = new Handler(Looper.getMainLooper());
   private final Runnable repaint =
@@ -69,6 +71,7 @@ public final class Home extends Activity {
     serif = Typeface.createFromAsset(getAssets(), "type/InstrumentSerif-Regular.ttf");
     ScrollView scroll = new ScrollView(this);
     scroll.setFillViewport(true);
+    scroll.setFitsSystemWindows(true);
     scroll.setBackgroundColor(PAPER);
     LinearLayout page = column();
     page.setPadding(dp(24), dp(20), dp(24), dp(22));
@@ -109,7 +112,19 @@ public final class Home extends Activity {
           }
           else begin();
         });
-    page.addView(button, -1, dp(64));
+    FrameLayout dial = new FrameLayout(this);
+    dial.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+    wave = new VoiceWaveView(this);
+    dial.addView(wave, new FrameLayout.LayoutParams(dp(160), dp(160), Gravity.CENTER));
+    ImageView dialFace = new ImageView(this);
+    dialFace.setImageResource(R.drawable.voice_dial);
+    dial.addView(dialFace, new FrameLayout.LayoutParams(dp(118), dp(118), Gravity.CENTER));
+    dialIcon = new ImageView(this);
+    dialIcon.setColorFilter(INK);
+    dial.addView(dialIcon, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
+    dial.setOnClickListener(v -> button.performClick());
+    page.addView(dial, -1, dp(160));
+    page.addView(button, -1, dp(56));
     Button callCheck = new Button(this);
     callCheck.setText("Check this call");
     callCheck.setAllCaps(false);
@@ -126,11 +141,67 @@ public final class Home extends Activity {
     if (!msg.contentEquals(details.getText())) details.setText(msg);
     String state = Voice.active != null ? Voice.active.caption : "Ready when you are";
     if (!state.contentEquals(status.getText())) status.setText(state);
-    String action = Voice.active == null ? "Talk to Sangi" : "End voice session";
+    String action = Voice.active != null ? "End voice session" : needsInvite() ? "Activate this phone" : "Talk to Sangi";
     if (!action.contentEquals(button.getText())) button.setText(action);
+    boolean talking = Voice.active != null;
+    wave.setVisibility(talking && android.animation.ValueAnimator.areAnimatorsEnabled() ? View.VISIBLE : View.INVISIBLE);
+    dialIcon.setImageResource(talking ? android.R.drawable.ic_media_pause : android.R.drawable.ic_btn_speak_now);
+  }
+
+  boolean needsInvite() {
+    return BuildConfig.DEVICE_CREDENTIAL.isEmpty()
+        && !getSharedPreferences("pilot", MODE_PRIVATE).getBoolean(BuildConfig.API_ORIGIN, false);
+  }
+
+  void activatePhone() {
+    var input = new EditText(this);
+    input.setSingleLine();
+    input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+        | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+    input.setHint("Invite code");
+    var dialog = new AlertDialog.Builder(this)
+        .setTitle("Activate this phone")
+        .setView(input)
+        .setNegativeButton("Cancel", null)
+        .setPositiveButton("Activate", null)
+        .create();
+    dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    dialog.show();
+    var submit = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+    submit.setOnClickListener(v -> {
+      String code = input.getText().toString().trim();
+      if (code.length() < 16 || code.length() > 100) {
+        input.setError("Enter the invite code you received.");
+        return;
+      }
+      submit.setEnabled(false);
+      Backend.http.dispatcher().executorService().execute(() -> {
+        try {
+          var result = Backend.request("POST", "/v1/activate", new org.json.JSONObject().put("code", code));
+          if (!result.optBoolean("activated")) throw new java.io.IOException("Activation was not confirmed.");
+          getSharedPreferences("pilot", MODE_PRIVATE).edit().putBoolean(BuildConfig.API_ORIGIN, true).apply();
+          runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            dialog.dismiss();
+            refresh();
+          });
+        } catch (Exception e) {
+          runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || !dialog.isShowing()) return;
+            input.setError(e instanceof java.io.IOException && e.getMessage() != null
+                && e.getMessage().startsWith("This invitation") ? e.getMessage() : "Couldn’t activate. Check the code and your connection.");
+            submit.setEnabled(true);
+          });
+        }
+      });
+    });
   }
 
   void begin() {
+    if (needsInvite()) {
+      activatePhone();
+      return;
+    }
     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
         != PackageManager.PERMISSION_GRANTED) {
       requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 12);
@@ -173,6 +244,15 @@ public final class Home extends Activity {
     perm.setAllCaps(false);
     perm.setText("Ride accessibility settings");
     l.addView(perm);
+    Button location = new Button(this);
+    location.setText("Phone location settings");
+    location.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)));
+    l.addView(location);
+    Button permissions = new Button(this);
+    permissions.setText("Microphone and location permissions");
+    permissions.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        android.net.Uri.fromParts("package", getPackageName(), null))));
+    l.addView(permissions);
     var clear = new Button(this);
     clear.setAllCaps(false);
     clear.setText("Review previous booking");
@@ -239,7 +319,7 @@ public final class Home extends Activity {
                                                         operation));
                                               getSharedPreferences("ride", 0)
                                                   .edit()
-                                                  .remove("pending")
+                                                  .remove("pending").remove("lastRideState")
                                                   .putString("message", "Ready for a new ride.")
                                                   .commit();
                                               runOnUiThread(this::refresh);

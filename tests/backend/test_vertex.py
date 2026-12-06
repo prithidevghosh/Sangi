@@ -40,10 +40,12 @@ class VertexTest(unittest.IsolatedAsyncioTestCase):
 
         phone = AsyncMock()
         phone.receive_json.side_effect = asyncio.Event().wait
+        store = Mock()
+        store.youtube_routines.return_value = {"grandma's pick": {"phrase": "Grandma's pick"}}
         async with serve(upstream, "127.0.0.1", 0) as server:
             port = server.sockets[0].getsockname()[1]
             await VoiceSession(
-                phone, f"ws://127.0.0.1:{port}", token, vertex.model, "fixture", Mock()
+                phone, f"ws://127.0.0.1:{port}", token, vertex.model, "fixture", store
             ).run()
         auth, payload = frames[0]
         self.assertEqual(auth, "Bearer fixture-token")
@@ -51,5 +53,7 @@ class VertexTest(unittest.IsolatedAsyncioTestCase):
             payload["setup"]["model"],
             "projects/fixture-project/locations/us-central1/publishers/google/models/gemini-3.8-live",
         )
-        self.assertTrue(payload["setup"]["tools"])
+        declarations = payload["setup"]["tools"][0]["functionDeclarations"]
+        youtube = next(d for d in declarations if d["name"] == "youtube")
+        self.assertEqual(youtube["parameters"]["properties"]["saved_phrase"]["enum"], ["Grandma's pick"])
         phone.send_json.assert_awaited_with({"type": "ready"})

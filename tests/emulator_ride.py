@@ -29,6 +29,7 @@ SCENARIOS = (
     "youtube_compact",
     "youtube_ad",
     "youtube_readonly",
+    "youtube_routine",
     "success",
     "youtube_to_uber",
     "ac_booking",
@@ -91,36 +92,7 @@ def indoor_location_providers():
 
 
 def open_test_app():
-    if QA == "in.sanghi.ride.qa":
-        shell("am", "start", "-W", "-n", QA + "/in.sanghi.ride.Home")
-        return
-    # Target the isolated Expo package explicitly even if the real build is installed.
-    adb("reverse", "tcp:8081", "tcp:8081")
-    shell(
-        "am",
-        "start",
-        "-W",
-        "-a",
-        "android.intent.action.VIEW",
-        "-p",
-        QA,
-        "-d",
-        "exp+sanghi://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8081",
-    )
-    for _ in range(18):
-        shell("uiautomator", "dump", "/sdcard/window.xml")
-        nodes = list(
-            ET.fromstring(adb("exec-out", "cat", "/sdcard/window.xml")).iter("node")
-        )
-        labels = {n.get("text") or n.get("content-desc") for n in nodes}
-        if "Close" in labels and any(
-            (label or "").startswith("Runtime version:") for label in labels
-        ):
-            tap_text("Close")
-        elif TALK_BUTTON in labels:
-            return
-        time.sleep(0.35)
-    raise AssertionError(f"Expo home did not open: {labels}")
+    shell("am", "start", "-W", "-n", QA + "/in.sanghi.ride.Home")
 
 
 def tap_text(text):
@@ -190,6 +162,7 @@ def prepare(case, first):
     # Every case models a fresh rider; the restart scenario within a case preserves both checkpoints.
     with sqlite3.connect(TEST_DB) as db:
         db.execute("DELETE FROM bookings")
+        db.execute("DELETE FROM youtube_routines")
         if case == "stale_checkpoint":
             db.execute("INSERT INTO bookings VALUES (?, ?)", ("emulator", "legacy-tap"))
     shell("settings", "put", "secure", "enabled_accessibility_services", ":")
@@ -314,6 +287,17 @@ async def exercise(ws, case):
         )
         return await response()
 
+    if case == "youtube_routine":
+        await user("Play music")
+        assert (await tool("youtube", {"action": "play", "query": "evening raag"}, "pick"))["state"] == "playing"
+        await user("Remember this channel as mera satsang")
+        saved = await tool("youtube", {"action": "teach_routine", "phrase": "mera satsang"}, "teach")
+        assert saved.get("state") == "routine_saved", saved
+        await user("Mera satsang lagao")
+        play = await tool("youtube", {"action": "play_routine", "phrase": "mera satsang"}, "recall")
+        assert (play.get("state"), play.get("title")) == ("playing", "Taught channel – second performance"), play
+        return received
+
     if case == "youtube_readonly":
         for screen, state in (("hidden_player_controls", "video_opened"), ("failed_player", "youtube_unverified")):
             shell("am", "force-stop", FIX)  # Recreate the fixture for the next player screen.
@@ -387,7 +371,16 @@ async def exercise(ws, case):
         shell("input", "keyevent", "KEYCODE_BACK")
         await asyncio.sleep(0.3)
 
-    if case == "restart_after_uncertain":
+    if case in {"restart_after_current_location_off", "restart_after_success", "restart_after_uncertain"}:
+        expected = {"restart_after_current_location_off": "quote_only", "restart_after_success": "driver_assigned",
+                    "restart_after_uncertain": "UNCERTAIN"}[case]
+        count = 0 if case == "restart_after_current_location_off" else 1
+        for attempt in range(2):
+            await user("Did I book the ride or only check the fare?")
+            status = await tool("ride_status", {}, "reopened-status-" + str(attempt))
+            assert status["state"] == expected and counts() == count, status
+        if case != "restart_after_uncertain":
+            return received
         await user("Please book it again")
         decision = await tool(
             "set_ride_destination", {"address": "Blue Peacock Library"}, "new-session"
@@ -724,7 +717,7 @@ async def run(cases):
     shell("svc", "power", "stayon", "true")
     adb("reverse", "tcp:8790", "tcp:8790")
 
-    def restart_after_uncertain():
+    def reopen_sangi():
         shell("settings", "put", "secure", "enabled_accessibility_services", ":")
         time.sleep(0.5)
         shell("am", "force-stop", QA)
@@ -749,14 +742,14 @@ async def run(cases):
                     assert any(e["event"] == "pickup_location" and e["detail"]["phase"] == "nearby_estimate"
                                and e["detail"]["source"] == "fused" for e in events)
                 print(f"PASS {current} ({n} microphone frames received)", flush=True)
-            if current == "uncertain":
-                current = "restart_after_uncertain"
-                await asyncio.to_thread(restart_after_uncertain)
+            if current in {"success", "current_location_off", "uncertain"}:
+                current = "restart_after_" + current
+                await asyncio.to_thread(reopen_sangi)
                 n, err = await asyncio.wait_for(completed.get(), 40)
                 if err:
                     raise err
                 print(
-                    f"PASS {current} (previous request count stayed at one)", flush=True
+                    f"PASS {current} (status checks preserved request count)", flush=True
                 )
             shell("settings", "put", "secure", "enabled_accessibility_services", ":")
             await asyncio.sleep(0.6)
@@ -766,15 +759,8 @@ async def run(cases):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--serial", required=True)
-    ap.add_argument(
-        "--expo",
-        action="store_true",
-        help="Use the isolated Expo rideQa client with Metro on port 8081.",
-    )
     ap.add_argument("cases", nargs="*")
     args = ap.parse_args()
-    if args.expo:
-        QA = "in.sanghi.mobile.qa"
     SERIAL = args.serial
     assert SERIAL.startswith("emulator-") and shell("getprop", "ro.kernel.qemu") == "1"
     assert all(c in SCENARIOS for c in args.cases)

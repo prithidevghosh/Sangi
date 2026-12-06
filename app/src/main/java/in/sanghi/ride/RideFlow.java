@@ -166,7 +166,7 @@ final class RideFlow {
       boolean planner = view.destinationEntry() != null || view.pickupField() != null ||
           view.has("(?iu)choose a ride(?: .*|$)") || (view.dropField() != null && view.has("(?iu)enter destination"));
       if (!planner && !riderReportsNoRide) return false;
-      if (!prefs.edit().remove("pending").putString("message", "Ready for a new ride.").commit()) {
+      if (!prefs.edit().remove("pending").remove("lastRideState").putString("message", "Ready for a new ride.").commit()) {
         cb.send(json("ok", false, "message", "I couldn’t prepare a new trip. Please try again."));
         return true;
       }
@@ -235,7 +235,7 @@ final class RideFlow {
       case "quote" -> quote(args, cb);
       case "submit" -> book(args, cb);
       case "confirm_pickup_spot" -> confirmPickupSpot(args, cb);
-      case "status" -> status(cb);
+      case "status" -> status(args.optBoolean("openUber"), cb);
       case "stop" -> {
         pause();
         message("Stopped assisting. Check Uber for any existing request.");
@@ -679,6 +679,7 @@ final class RideFlow {
           pickup = observedPickup;
           deadline = SystemClock.elapsedRealtime() + 90000;
           stage = Stage.REVIEW;
+          rememberRideState("quote_only");
           message(product + " · " + fare + "\n" + pickup + " → " + chosen);
           cb.send(
               json(
@@ -762,6 +763,8 @@ final class RideFlow {
     if (!prefs
         .edit()
         .putBoolean("pending", true)
+        .putString("lastRideState", "unverified_submission")
+        .putLong("lastRideAt", System.currentTimeMillis())
         .putString("message", "Booking sent or pending. Check Uber before trying again.")
         .commit()) {
       finishError(cb, "Couldn’t save the booking checkpoint. Please try again.");
@@ -849,6 +852,7 @@ final class RideFlow {
   void report(RideAccess.Screen screen, Reply cb) {
     String result = screen.trip();
     stage = Stage.REQUESTED;
+    rememberRideState(result);
     message(
         result.equals("driver_assigned")
             ? "Uber shows a driver assigned."
@@ -857,21 +861,54 @@ final class RideFlow {
         result.equals("driver_assigned") ? screen.driverDetails() : json()));
   }
 
-  void status(Reply cb) {
-    var s = screen();
+  void rememberRideState(String state) {
+    prefs.edit().putString("lastRideState", state).putLong("lastRideAt", System.currentTimeMillis()).apply();
+  }
+
+  void status(boolean openUber, Reply cb) {
+    var view = screen();
+    if (readLiveStatus(view, cb)) return;
+    var access = RideAccess.current;
+    if (openUber && access != null) {
+      if (view == null) {
+        var intent = ctx.getPackageManager().getLaunchIntentForPackage(BuildConfig.RIDE_PACKAGE);
+        if (intent == null) {
+          savedStatus(cb);
+          return;
+        }
+        try {
+          // Only explicit rider questions may foreground Uber. Background polls never launch it.
+          access.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (SecurityException | ActivityNotFoundException unavailable) {
+          savedStatus(cb);
+          return;
+        }
+      }
+      // The first focused window may be Uber's splash screen while it restores the trip.
+      await(4000, () -> readLiveStatus(screen(), cb), () -> savedStatus(cb));
+    } else savedStatus(cb);
+  }
+
+  boolean readLiveStatus(RideAccess.Screen s, Reply cb) {
     if (s != null && s.has("(?iu)(?:your |this )?(?:trip|ride) (?:was |is )?cancelled")) {
+      rememberRideState("trip_cancelled");
       cb.send(json("ok", true, "state", "trip_cancelled"));
-      return;
+      return true;
     }
     if (s != null && s.has("(?iu)(?:your )?(?:trip|ride) (?:complete|completed|has ended)")) {
+      rememberRideState("trip_ended");
       cb.send(json("ok", true, "state", "trip_ended"));
-      return;
+      return true;
     }
     if (s != null && !s.trip().isEmpty()) {
       report(s, cb);
-      return;
+      return true;
     }
-    cb.send(
-        json("state", stage.name(), "message", prefs.getString("message", "Ready for a ride.")));
+    return false;
+  }
+
+  void savedStatus(Reply cb) {
+    cb.send(json("state", stage.name(), "lastRideState", prefs.getString("lastRideState", ""),
+        "lastRideAt", prefs.getLong("lastRideAt", 0), "localPending", prefs.getBoolean("pending", false)));
   }
 }
