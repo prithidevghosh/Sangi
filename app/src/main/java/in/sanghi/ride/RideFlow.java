@@ -566,7 +566,7 @@ final class RideFlow {
   String selectedSummaryPickup(RideAccess.Screen view) {
     String from = view.summaryPickup(chosen, duplicateName && !tappedDestination);
     if (duplicateName && !from.isBlank() && !chosenPickup.isBlank()
-        && !RideAccess.norm(from).equals(RideAccess.norm(chosenPickup.split(" · ", 2)[0]))) return "";
+        && !RideAccess.Screen.samePickupStreet(from, chosenPickup)) return "";
     if (!from.isBlank()) sawSelectedFareSheet = true;
     return from;
   }

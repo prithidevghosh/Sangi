@@ -33,6 +33,7 @@ SCENARIOS = (
     "youtube_to_uber",
     "ac_booking",
     "duplicate_fare_header",
+    "visible_fares_unbound",
     "fare_change",
     "compare_fares",
     "fare_retry",
@@ -216,8 +217,9 @@ def prepare(case, first):
     # Set the isolated fixture's starting conditions before its first Activity opens.
     # Android can discard launch extras when another task quickly becomes foreground.
     flags = {
-        "acBooking": case in {"ac_booking", "duplicate_fare_header"},
-        "duplicateHeader": case == "duplicate_fare_header",
+        "acBooking": case in {"ac_booking", "duplicate_fare_header", "visible_fares_unbound"},
+        "duplicateHeader": case in {"duplicate_fare_header", "visible_fares_unbound"},
+        "hideFareRoute": case == "visible_fares_unbound",
         "refinedPickup": case in {"pickup_pin_change", "pickup_pin_decline"},
         "nestedHome": case == "nested_home_pickup",
         "multi": case == "multi_step",
@@ -533,6 +535,14 @@ async def exercise(ws, case):
     quote = await tool(
         "confirm_destination", {"number": 1 if case == "duplicate_fare_header" else 2, "ticket": options["ticket"]}, "pick"
     )
+    if case == "visible_fares_unbound":
+        assert quote.get("displayOnly") and "ticket" not in quote, quote
+        assert quote["fares"] == {"Uber Go AC": "₹184", "Non AC Saver": "₹170"}, quote
+        await spoken_question()
+        await user("Yes, book the Uber Go AC")
+        refused = await tool("book_ride", {"ticket": options["ticket"]}, "unbound-booking")
+        assert not refused["ok"] and counts() == 0, refused
+        return received
     if case in {"ac_booking", "duplicate_fare_header"}:
         assert quote["state"] == "choose_vehicle", quote
         await spoken_question()

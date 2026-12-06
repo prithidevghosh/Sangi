@@ -269,21 +269,21 @@ class Ride:
         pickup = seen.get("pickup")
         if not isinstance(fares, dict) or not labels(list(fares), 64) or not all(valid_fare(f) for f in fares.values()):
             return error("Uber did not show readable prices.")
-        if seen.get("displayOnly") is True:
+        if (seen.get("displayOnly") is True or seen.get("destination") != self.trip_destination
+                or not isinstance(pickup, str) or not pickup.strip() or not self.matches_pickup(pickup)):
             return {"ok": True, "state": "fare_lookup", "fares": fares, "displayOnly": True,
                     "instruction": "Read the visible prices now. Uber has not identified the exact route for these prices. "
                                    "To book, reopen the destination search and confirm the specific row first."}
-        if (seen.get("destination") != self.trip_destination or not isinstance(pickup, str)
-            or not pickup.strip() or not self.matches_pickup(pickup)):
-            return error("I could not verify these fares for the requested trip.")
         self.fares = fares
         return {**self.ask("choose_vehicle"), "fares": fares, "pickup": pickup,
                 "destination": self.trip_destination,
                 "instruction": "Start with the requested Uber labels and exact amounts including paise. Skip the route recap. If they asked for all prices, read them all. For a missing option, say its price was not visible for this trip. If the rider names a ride to book, call choose_ride_vehicle with its exact label for a verified quote. Wait to ask for booking confirmation until state is review."}
 
     def matches_pickup(self, pickup):
-        return not self.confirmed_pickup or normalize(pickup) in {
-            normalize(self.confirmed_pickup), normalize(self.confirmed_pickup.split(" · ")[0])
+        def street(label):
+            return re.sub(r"\brd\b", "road", normalize(label))
+        return not self.confirmed_pickup or street(pickup) in {
+            street(self.confirmed_pickup), street(self.confirmed_pickup.split(" · ")[0])
         }
 
     async def review_product(self, product):

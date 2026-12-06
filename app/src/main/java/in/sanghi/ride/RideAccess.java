@@ -385,6 +385,11 @@ public final class RideAccess extends AccessibilityService {
       return name.equals("marathalli bridge") ? "marathahalli bridge" : name;
     }
 
+    static boolean samePickupStreet(String displayed, String confirmed) {
+      String street = confirmed.split(" · ", 2)[0];
+      return norm(displayed).replaceAll("\\brd\\b", "road").equals(norm(street).replaceAll("\\brd\\b", "road"));
+    }
+
     static String pickupFromRoute(String route, String chosen) {
       int separator = route.toLowerCase(Locale.ROOT).lastIndexOf(" to ");
       if (separator <= 0) return "";

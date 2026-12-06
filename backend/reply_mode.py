@@ -43,7 +43,7 @@ def is_greeting(text):
 
 
 def generic_ride_language(text):
-    """Only complete, destination-free requests can use a recorded question."""
+    """Only complete, destination-free requests can stream the live destination question."""
     phrase = normalize(text)
     if re.fullmatch(r"(?:(?:संगी|सांगी) )?(?:(?:uber|उबर|ऊबर) )?(?:एक )?(?:राइड|राईड|ride|ऑटो) "
                     r"(?:बुक|book) (?:कर दोगे|कर दो|कर दीजिए|करना है|करनी है|करोगे)", phrase):

@@ -85,6 +85,20 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.ride.fares)
         self.assertFalse(self.ride.armed)
 
+    async def test_changed_route_can_report_screen_prices_but_cannot_create_a_payment_ticket(self):
+        from unittest.mock import AsyncMock
+        self.ride.confirmed_pickup = "55, 1st Cross Road · Near Park"
+        self.assertTrue(self.ride.matches_pickup("55, 1st Cross Rd"))
+        self.assertFalse(self.ride.matches_pickup("56, 1st Cross Rd"))
+        self.ride.trip_destination = "Bridge · South"
+        self.ride.execute = AsyncMock(return_value={"ok": True, "fares": {"Auto": "₹123.45"},
+                                                    "destination": "Bridge · North", "pickup": "55, 1st Cross Rd"})
+        visible = await self.ride.read_fares()
+        self.assertEqual(visible["fares"], {"Auto": "₹123.45"})
+        self.assertTrue(visible["displayOnly"])
+        self.assertFalse(self.ride.ticket)
+        self.assertFalse(self.ride.armed)
+
     def test_rider_can_interrupt_pickup_prompt_but_not_fare_approval(self):
         for state in ["choose_pickup", "choose_vehicle", "review"]:
             self.ride.ask(state)

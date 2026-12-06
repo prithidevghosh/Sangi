@@ -15,7 +15,7 @@ public final class Fixture extends Activity {
   LinearLayout page, results;
   String query = "", chosen = "", product = "Uber Go", state = "home";
   int price = 184;
-  boolean acBooking, duplicateHeader;
+  boolean acBooking, duplicateHeader, hideFareRoute;
   boolean compareFares, loadingFares, needsBranch, dropAlreadySet, staleAirport;
   boolean refinedPickup;
   String pinStreet = "Lake Road";
@@ -62,6 +62,7 @@ public final class Fixture extends Activity {
     if (compareFares) product = "Auto";
     acBooking = flags.getBoolean("acBooking", false);
     duplicateHeader = flags.getBoolean("duplicateHeader", false);
+    hideFareRoute = flags.getBoolean("hideFareRoute", false);
     if (acBooking) product = "Non AC Saver";
     refinedPickup = flags.getBoolean("refinedPickup", false);
     multi = flags.getBoolean("multi", false);
@@ -236,7 +237,7 @@ public final class Fixture extends Activity {
     base();
     if (acBooking) {
       text("Choose a ride");
-      button(pickup + " to " + chosen.split(" · ")[0], v -> search());
+      button(hideFareRoute ? "Review trip" : pickup + " to " + chosen.split(" · ")[0], v -> search());
       var list = new LinearLayout(this);
       list.setOrientation(1);
       list.setId(R.id.order_selection_order_list);
