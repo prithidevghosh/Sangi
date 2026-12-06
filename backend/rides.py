@@ -128,12 +128,16 @@ class Ride:
             return error("Uber did not show a clear list of addresses.")
         self.options = result["options"]
         self.ask("choose_" + kind)
-        if kind == "pickup":
-            return self.pending_pickup()
+        return self.pending_pickup() if kind == "pickup" else self.pending_destination()
+
+    def pending_destination(self):
+        if time.monotonic() >= self.expires:
+            self.ask("choose_destination")
         return {
-            "ok": True, "state": self.state, "ticket": self.ticket,
-            "options": self.options,
-            "instruction": f"Read the {kind} matches briefly, keeping distinguishing details. Ask which one and wait.",
+            "ok": True, "state": self.state, "ticket": self.ticket, "options": self.options,
+            "instruction": "Read the actual drop-off options and ask which one. When the rider names "
+                           "a listed option, call confirm_destination with its number. If they also "
+                           "ask the price, set fare_only true on that same call.",
         }
 
     def pending_pickup(self):
@@ -252,7 +256,7 @@ class Ride:
                 self.fare_only = True
                 if kind == "pickup":
                     return self.pending_pickup()
-                return self.choices({"ok": True, "options": self.options}, kind)
+                return self.pending_destination()
             if self.state == "resume_destination":
                 self.fare_only = True
                 return await self.search_drop("resume_destination")
@@ -296,6 +300,14 @@ class Ride:
                 if current:
                     return await self.pickup_matches(current=True)
                 return self.need_pickup("The destination has been updated. Ask where to pick the rider up.")
+            if self.state == "choose_destination" and args.get("fare_only") is True:
+                # A price request for an exact dropdown result can use the existing
+                # picker. Reopening the editor would discard the rider's choice.
+                matches = [i for i, label in enumerate(self.options, 1) if normalize(label) == normalize(address)]
+                if len(matches) == 1:
+                    return await self.handle("confirm_destination", {
+                        "number": matches[0], "ticket": self.ticket, "fare_only": True,
+                    })
             if self.confirmed_pickup and self.state in {
                 "resume_destination", "choose_destination", "fare_lookup", "choose_vehicle", "review"
             }:
@@ -389,6 +401,7 @@ class Ride:
                     return result
                 self.confirmed_pickup = chosen
                 return await self.search_drop("resume_destination")
+            self.fare_only = self.fare_only or args.get("fare_only") is True
             seen = await self.execute(
                 "select", {"destination": chosen, "options": self.options, "readFaresAfterSelect": True}
             )

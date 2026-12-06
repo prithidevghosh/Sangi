@@ -301,6 +301,31 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         self.ride.reply, self.ride.armed = "West Gate", True
         self.assertEqual((await self.ride.handle("confirm_pickup", args))["state"], "choose_destination")
 
+    async def test_terminal_choice_and_price_in_one_turn(self):
+        options = ["Airport · Terminal 1", "Airport · Terminal 2"]
+
+        async def device(action, args):
+            self.actions.append(action)
+            self.assertEqual(args["destination"], options[1])
+            if action == "select":
+                return {"ok": True, "canListFares": True}
+            self.assertEqual(action, "list_fares")
+            return {"ok": True, "destination": options[1], "pickup": "Station", "fares": {"Uber Go": "₹375"}}
+
+        self.ride.execute = device
+        for tool in ("confirm_destination", "set_ride_destination"):
+            self.actions.clear()
+            self.ride.fare_only = False
+            menu = self.ride.choices({"ok": True, "options": options}, "destination")
+            self.ride.reply, self.ride.armed = "टर्मिनल दो, किराया बताइए", True
+            if tool == "confirm_destination":
+                self.assertEqual(await self.ride.handle("list_ride_fares", {}), menu)
+            args = {"ticket": menu["ticket"], "number": 2, "address": options[1], "fare_only": True}
+            result = await self.ride.handle(tool, args)
+            self.assertEqual(result["fares"], {"Uber Go": "₹375"})
+            self.assertEqual(self.actions, ["select", "list_fares"])
+            self.assertTrue(self.ride.fare_only)
+
     async def test_pickup_only_opens_uber_then_remembers_origin(self):
         async def device(command, args):
             self.actions.append(command)
