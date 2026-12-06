@@ -10,16 +10,8 @@
     <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
     <package android:name="com.google.android.youtube"/><package android:name="com.ubercab"/><package android:name="in.sanghi.fixture"/></queries>
   <application android:label="Sangi" android:icon="@drawable/mark" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@style/Sanghi">
-    <activity android:name="in.sanghi.ride.TeachChannel" android:exported="true"
-        android:excludeFromRecents="true" android:label="Teach Sangi a channel" android:theme="@style/Sanghi">
-      <intent-filter>
-        <action android:name="android.intent.action.SEND"/>
-        <category android:name="android.intent.category.DEFAULT"/>
-        <data android:mimeType="text/plain"/>
-      </intent-filter>
-    </activity>
     <activity android:name="in.sanghi.ride.CheckMessage" android:exported="true"
-        android:excludeFromRecents="true" android:noHistory="true" android:label="Check message with Sangi" android:theme="@style/Sanghi">
+        android:excludeFromRecents="true" android:noHistory="true" android:label="Open with Sangi" android:theme="@style/Sanghi">
       <intent-filter>
         <action android:name="android.intent.action.SEND"/>
         <category android:name="android.intent.category.DEFAULT"/>
