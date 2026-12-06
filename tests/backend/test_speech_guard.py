@@ -112,3 +112,17 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         await self.feed(self.audio(), {"outputTranscription": {"text": "Book it?"}, "turnComplete": True})
         self.phone.send_json.assert_not_awaited()
         self.assertFalse(self.session.ride.armed)
+
+    async def test_compression_preserves_every_sample_and_exact_fare_in_the_review(self):
+        import gzip
+        import io
+        import wave
+        facts = self.session.evidence.snapshot("review")
+        with self.verdict("none", "review", "165.42") as post:
+            ok, prompt = await inspect_speech(self.session.model, "test", "May I book it?", self.pcm, facts)
+        self.assertEqual((ok, prompt), (True, "review"))
+        sent = json.loads(gzip.decompress(post.await_args.kwargs["content"]))
+        parts = sent["contents"][0]["parts"]
+        self.assertEqual(json.loads(parts[0]["text"])["facts"], facts)
+        with wave.open(io.BytesIO(base64.b64decode(parts[1]["inlineData"]["data"]))) as wav:
+            self.assertEqual(wav.readframes(wav.getnframes()), self.pcm)

@@ -9,6 +9,8 @@ import re
 import time
 import uuid
 from pathlib import Path
+from functools import partial
+import httpx
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 from .information import current_date, current_weather
@@ -620,13 +622,14 @@ class VoiceSession:
     async def _stream(self):
         if self.ride.store is not None:
             self.action_context = await asyncio.to_thread(self.ride.store.pending, self.ride.device)
-        async with connect(
+        async with httpx.AsyncClient(timeout=8) as reviewer, connect(
             self.provider,
             additional_headers={"Authorization": f"Bearer {self.token}"},
             open_timeout=12,
             proxy=None,
             max_size=4_000_000,
         ) as self.google:
+            self.inspect_speech = partial(self.inspect_speech, client=reviewer)
             await self.google.send(
                 json.dumps({"setup": {**SETUP["setup"], "model": self.model}})
             )

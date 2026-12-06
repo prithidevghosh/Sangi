@@ -1,5 +1,6 @@
 """Check a complete proposed spoken turn against observations before playback."""
 import base64
+import gzip
 import io
 import json
 import re
@@ -115,7 +116,7 @@ to book at a rounded price, mark supported false. For other questions or stateme
 set spoken_fare to an empty string. Do not treat a quote, ticket or a yes as a receipt."""
 
 
-async def inspect_speech(model, token, transcript, pcm, facts):
+async def inspect_speech(model, token, transcript, pcm, facts, *, client=None):
     """Returns (allowed, approval_prompt). Invalid or unavailable verdicts fail closed."""
     if not transcript.strip() or not pcm or RECEIPT_WORDS.search(transcript):
         return False, "none"
@@ -139,10 +140,16 @@ async def inspect_speech(model, token, transcript, pcm, facts):
         {"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(buf.getvalue()).decode()}}]}],
         "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "responseSchema": verdict_schema}}
     try:
-        async with httpx.AsyncClient(timeout=8) as client:
-            response = await client.post(url, headers={"Authorization": "Bearer " + token}, json=body)
-            response.raise_for_status()
-            answer = json.loads(response.json()["candidates"][0]["content"]["parts"][-1]["text"])
+        # Preserve every sample and the full evidence while reducing the upload.
+        payload = gzip.compress(json.dumps(body, ensure_ascii=False).encode(), compresslevel=1)
+        headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json", "Content-Encoding": "gzip"}
+        if client is None:
+            async with httpx.AsyncClient(timeout=8) as temporary:
+                response = await temporary.post(url, headers=headers, content=payload)
+        else:
+            response = await client.post(url, headers=headers, content=payload)
+        response.raise_for_status()
+        answer = json.loads(response.json()["candidates"][0]["content"]["parts"][-1]["text"])
         if answer["approval_prompt"] == "review" or (facts["dialogue_step"] == "review" and answer["spoken_fare"]):
             observed = facts["tool_result"].get("fare") or facts["last_phone_observation"].get("fare", "")
             amount = re.sub(r"^(?:₹|INR|Rs\.?)\s*", "", observed).replace(",", "")

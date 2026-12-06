@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from backend.api import create_app
 
-async def inspect_fixture_audio(model, token, transcript, pcm, facts):
+async def inspect_fixture_audio(model, token, transcript, pcm, facts, *, client=None):
     # This local protocol peer produces silence and a fixed marker in place of speech.
     return (transcript == "fixture question" and pcm == bytes(1920),
             facts["dialogue_step"] if facts["dialogue_step"] in {"review", "final_pickup"} else "none")
