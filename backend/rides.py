@@ -104,6 +104,7 @@ class Ride:
         self.trip_destination = ""
         self.fares = {}
         self.quote = {}
+        self.final_spot = {}
         self.expires = 0
 
     def listen(self, content):
@@ -277,7 +278,35 @@ class Ride:
             "instruction": "Ask one natural booking question using the short pickup and drop-off names, exact vehicle and exact fare. Wait for a fresh yes.",
         }
 
+    def final_pickup_prompt(self):
+        if self.state != "final_pickup" or time.monotonic() >= self.expires:
+            self.ask("final_pickup")
+        address, pin = self.final_spot["pickup"], self.final_spot["pin"]
+        question = (f"Uber shows {address}, with the pickup pin on {pin}. Should your driver meet you there?"
+                    if pin else f"Uber shows {address} as the pickup spot. Should your driver meet you there?")
+        return {"ok": True, "state": self.state, "ticket": self.ticket, "pickup": address, "pin": pin,
+                "question_to_ask": question,
+                "instruction": "Ask this pickup question now in the rider's language, including both locations "
+                               "if present. The ride still needs this approval. Wait for a fresh yes, then "
+                               "call confirm_pickup_spot with this ticket. If declined, stop."}
+
+    def booking_result(self, seen):
+        if seen.get("state") != "final_pickup" or not seen.get("ok"):
+            return seen
+        for key, limit in (("spotId", 100), ("pickup", 430), ("pin", 430)):
+            value = seen.get(key)
+            if not isinstance(value, str) or len(value) > limit or (key != "pin" and not value.strip()):
+                return error("I couldn’t verify Uber’s pickup spot. Please check its screen.", state="UNCERTAIN")
+        self.final_spot = {k: seen[k] for k in ("spotId", "pickup", "pin")}
+        self.ask("final_pickup")
+        return self.final_pickup_prompt()
+
     async def handle(self, name, args):
+        if self.state == "final_pickup" and name != "stop_task":
+            if (name not in {"confirm_pickup_spot", "book_ride", "confirm_pickup"}
+                    or args.get("ticket") != self.ticket or time.monotonic() >= self.expires):
+                return self.final_pickup_prompt()
+            name = "confirm_pickup_spot"
         if name == "list_ride_fares":
             if self.state in {"choose_pickup", "choose_destination"}:
                 kind = self.state.removeprefix("choose_")
@@ -379,6 +408,7 @@ class Ride:
             "search_pickup": "choose_pickup" if self.state == "choose_pickup" else "need_pickup",
             "confirm_pickup": "choose_pickup",
             "confirm_destination": "choose_destination",
+            "confirm_pickup_spot": "final_pickup",
             "choose_ride_vehicle": "review" if self.state == "review" else "choose_vehicle",
             "book_ride": "review",
         }.get(name)
@@ -485,6 +515,11 @@ class Ride:
             return error(
                 f"If the rider declined or corrected anything, stop. Otherwise ask for a fresh yes or this confirmation number in their language: {self.challenge}."
             )
+        if name == "confirm_pickup_spot":
+            self.reset()
+            # The first tap already holds the booking reservation. Never issue submit again.
+            seen = await self.execute("confirm_pickup_spot", {"spotId": self.final_spot["spotId"]})
+            return self.booking_result(seen)
         operation = self.ticket
         self.reset()
         if not self.store.reserve(self.device, operation):
@@ -500,4 +535,4 @@ class Ride:
                     "ok": False,
                     "instruction": "The fare changed. Read the new quote and wait for another yes.",
                 }
-        return seen
+        return self.booking_result(seen)

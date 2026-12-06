@@ -72,6 +72,34 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.ride.handle("book_ride", {"ticket": review["ticket"]}))["state"], "searching_driver")
         self.assertEqual(self.actions, ["quote", "submit"])
 
+    async def test_final_pickup_requires_an_independent_answer_for_the_visible_pin(self):
+        async def execute(action, args):
+            self.actions.append(action)
+            if action == "submit":
+                return {"ok": True, "state": "final_pickup", "spotId": "first", "pickup": "Gate 2", "pin": "Lake Road"}
+            if args == {"spotId": "first"}:
+                return {"ok": True, "state": "final_pickup", "spotId": "second", "pickup": "Gate 2", "pin": "Park Road"}
+            self.assertEqual(args, {"spotId": "second"})
+            return {"ok": True, "state": "searching_driver"}
+        self.ride.execute = execute
+        self.ride.reply, self.ride.armed = "yes", True
+        initial = await self.ride.handle("book_ride", {"ticket": self.ticket})
+        self.assertIn("Lake Road", initial["question_to_ask"])
+        self.assertNotEqual(self.ticket, initial["ticket"])
+        self.assertFalse((await self.ride.handle("confirm_pickup_spot", {"ticket": initial["ticket"]}))["ok"])
+        self.assertEqual(self.actions, ["submit"])
+        self.ride.reply, self.ride.armed = "हाँ", True
+        changed = await self.ride.handle("confirm_pickup_spot", {"ticket": initial["ticket"]})
+        self.assertIn("Park Road", changed["question_to_ask"])
+        self.assertNotEqual(initial["ticket"], changed["ticket"])
+        self.assertEqual((await self.ride.handle("book_ride", {"ticket": initial["ticket"]}))["state"], "final_pickup")
+        self.ride.reply, self.ride.armed = "yes", True
+        result = await self.ride.handle("confirm_pickup_spot", {"ticket": changed["ticket"]})
+        self.assertEqual(result["state"], "searching_driver")
+        self.assertFalse((await self.ride.handle("confirm_pickup_spot", {"ticket": changed["ticket"]}))["ok"])
+        self.assertEqual(self.actions, ["submit", "confirm_pickup_spot", "confirm_pickup_spot"])
+        self.assertTrue(self.store.pending("alice"))
+
     async def test_expired_approval(self):
         self.ride.expires = 0
         self.ride.armed = True

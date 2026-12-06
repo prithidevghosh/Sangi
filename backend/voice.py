@@ -22,11 +22,11 @@ step_log.setLevel(logging.INFO)
 FARE_AUDIO_GRACE_SECONDS = 6
 TRIP_STATUS_INTERVAL = 4
 TRIP_FIELDS = ("driver", "car", "plate", "eta")
-FARE_TOOLS = {"book_ride", "ride_status", "set_ride_destination", "search_pickup", "search_destination", "confirm_pickup", "confirm_destination", "list_ride_fares", "choose_ride_vehicle"}
+FARE_TOOLS = {"confirm_pickup_spot", "book_ride", "ride_status", "set_ride_destination", "search_pickup", "search_destination", "confirm_pickup", "confirm_destination", "list_ride_fares", "choose_ride_vehicle"}
 
 TRACE_FIELDS = {
     "address", "pickup", "destination", "number", "options", "vehicle", "fare",
-    "spoken_options", "destination_clarification", "pickup_options", "saved_destination", "destination_search", "question_to_ask",
+    "pin", "spoken_options", "destination_clarification", "pickup_options", "saved_destination", "destination_search", "question_to_ask",
     "editDestination", "alreadyDisplayed", "waitingFor", "pickupKept", "canListFares", "fare_only", "fares", "products", "pickupRequired", "state", "message", "ok", "noTap", "changedFare",
     "forcePickup", "use_current_pickup", "available", "instruction", "city", "timezone", "country_code", "region",
 }
@@ -104,15 +104,16 @@ class VoiceSession:
                 reply = error("I couldn’t read Uber’s fares in time. Ask me to check this trip again.")
             else:
                 reply = error("The phone could not verify the action. Check Uber before trying again.")
-                if name == "book_ride" and self.ride.store.pending(self.ride.device):
+                if name in {"book_ride", "confirm_pickup_spot"} and self.ride.store.pending(self.ride.device):
                     reply = error("I’m checking whether Uber received the request. Don’t request it again.",
                                   state="UNCERTAIN")
         if name == "stop_task" and self.trip_watch:
             self.trip_watch.cancel()
             self.trip_watch = None
+        booking_action = name in {"book_ride", "confirm_pickup_spot", "confirm_pickup"}
         state = reply.get("state")
         observed = reply.get("ok") and state in {"searching_driver", "driver_assigned"}
-        if name in {"book_ride", "ride_status"} and observed:
+        if (booking_action or name == "ride_status") and observed:
             reply["instruction"] = (
                 "Say only the equivalent of ‘Request sent. Uber is looking for a driver.’ "
                 "For Hindi: ‘रिक्वेस्ट भेज दी है। Uber अभी ड्राइवर ढूँढ रहा है।’ "
@@ -121,7 +122,7 @@ class VoiceSession:
                 "Tell the rider Uber has assigned their ride. Read only the available driver, car, plate and pickup ETA. "
                 "Say the plate in small groups. Never guess a missing field."
             )
-        if (name == "book_ride" and (observed or state == "UNCERTAIN")) or (name == "ride_status" and observed):
+        if (booking_action and (observed or state == "UNCERTAIN")) or (name == "ride_status" and observed):
             if self.trip_watch:
                 self.trip_watch.cancel()
             self.speech_complete.clear()
