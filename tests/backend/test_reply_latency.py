@@ -59,6 +59,17 @@ class ReplyLatencyTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(generic_ride_language("Do not book an Uber"))
         self.assertIsNone(generic_ride_language("क्या मेरी राइड बुक हो गई?"))
 
+    async def test_model_can_route_and_check_a_message_in_one_batch(self):
+        self.session.google.__aiter__.return_value = [json.dumps({"toolCall": {"functionCalls": [
+            {"id": "route", "name": "begin_reply", "args": {"kind": "chat", "language": "en"}},
+            {"id": "safety", "name": "assess_message", "args": {"signals": ["requests_secret"]}},
+        ]}})]
+        await self.session.from_google()
+        await self.session.worker
+        self.assertEqual(self.session.completed["safety"]["level"], "high_risk")
+        self.assertFalse(self.session.chat_stream)
+        self.session.clear_fare_speech()
+
     async def test_city_question_cannot_replace_a_paid_review(self):
         self.session.ride.ask("review")
         self.session.ride.reply = "Airport"
