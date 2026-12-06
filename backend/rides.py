@@ -160,7 +160,8 @@ class Ride:
                 return error("Uber did not show identifiable ride options.")
 
             def key(p):
-                return normalize(p).replace(" ", "").removeprefix("uber")
+                product = normalize(p).replace(" ", "").removeprefix("uber")
+                return "moto" if product in {"bike", "motorbike", "motorcycle"} else product
 
             preferred = key(self.vehicle or "Uber Go")
             product = next((p for p in offers if key(p) == preferred), None)

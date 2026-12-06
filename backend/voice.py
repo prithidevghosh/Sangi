@@ -6,6 +6,7 @@ import json
 import uuid
 from pathlib import Path
 from websockets.asyncio.client import connect
+from .information import current_date, current_weather
 from .rides import Ride, error
 
 SETUP = json.loads(Path(__file__).with_name("gemini_setup.json").read_text())
@@ -36,7 +37,15 @@ class VoiceSession:
     async def call(self, fc):
         ident, name = fc["id"], fc["name"]
         try:
-            reply = await self.ride.handle(name, fc.get("args", {}))
+            args = fc.get("args", {})
+            if name in ("get_current_date", "get_current_weather"):
+                self.ride.reset()
+                if name == "get_current_date":
+                    reply = current_date(args.get("timezone", "Asia/Kolkata"))
+                else:
+                    reply = await current_weather(args.get("city"), args.get("country_code"), args.get("region"))
+            else:
+                reply = await self.ride.handle(name, args)
         except (TimeoutError, KeyError, TypeError, ValueError):
             self.ride.reset()
             reply = error(
