@@ -13,6 +13,7 @@ from functools import partial
 import httpx
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
+from .fare_words import fare_readback
 from .information import current_date, current_weather
 from .rides import Ride, error, normalize
 from .readback import first_phrase, opening_audio
@@ -416,6 +417,11 @@ class VoiceSession:
             result = {**result, "response_language": self.ride_language,
                       "language_instruction": "Speak this result in response_language, including errors. "
                       "English app text is data. Say only what the person needs, directly."}
+        if self.ride.state == "review" and result.get("fare") and not result.get("spoken"):
+            result = {**result, "fare_readback": fare_readback(result["fare"], self.ride_language),
+                      "instruction": result.get("instruction", "") +
+                      " Use the supplied rupees_words and paise_words verbatim for the amount. "
+                      "If words are absent, read the two integer amounts in the rider's language. Never round."}
         await self.trace("tool_result", tool=name, callId=ident, state=self.ride.state, result=trace_fields(result))
         await self.google.send(
             json.dumps(
@@ -446,7 +452,7 @@ class VoiceSession:
         # that result. No phone operation or spoken approval is replayed.
         await asyncio.sleep(FARE_AUDIO_GRACE_SECONDS)
         await self.trace("fare_speech_retry", tool=name)
-        details = {k: result[k] for k in ("state", "details", "message", "options", "question_to_ask", "fares", "vehicle", "fare", "pickup", "destination")
+        details = {k: result[k] for k in ("state", "details", "message", "options", "question_to_ask", "fares", "vehicle", "fare", "fare_readback", "pickup", "destination")
                    if k in result}
         if name in {"book_ride", "ride_status"} and result.get("instruction"):
             details["what_to_say"] = result["instruction"]
@@ -639,11 +645,13 @@ class VoiceSession:
             self.ride.prompt_audio = self.ride.armed = False
             if not self.repairing:
                 self.repairing = True
+                if self.ride.state == "review" and self.ride.quote.get("fare"):
+                    facts["fare_readback"] = fare_readback(self.ride.quote["fare"], self.ride_language)
                 await self.google.send(json.dumps({"realtimeInput": {"text":
                     "Your last audio was withheld. Give a short, accurate reply in the rider’s language. "
                     "This is a delivery retry, never rider approval. Do not call tools. Do not mention codes. "
                     "If a quote is ready ask whether to book it at its exact price, saying both rupees and paise. If no outcome could be "
-                    "verified, say so. For final_pickup, ask whether the observed pickup and map-marker "
+                    "verified, say so. Use fare_readback words exactly, including every paisa. For final_pickup, ask whether the observed pickup and map-marker "
                     "locations are right. Wait for a new answer. Use only these facts: " + json.dumps(facts, ensure_ascii=False)}}))
                 self.cancel_repair_timer()
                 self.repair_timer = asyncio.create_task(self.await_repair())
