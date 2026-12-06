@@ -21,7 +21,7 @@ from websockets.asyncio.server import serve
 QA = "in.sanghi.ride.qa"
 FIX = "in.sanghi.fixture"
 SERIAL = ""
-TALK_BUTTON = "Talk to Sanghi"
+TALK_BUTTON = "Talk to Sangi"
 SCENARIOS = (
     "success",
     "fare_change",
@@ -98,7 +98,7 @@ def tap_text(text):
                     shell("settings", "put", "secure", "accessibility_enabled", "1")
                     for attempt in range(12):
                         if (
-                            "Bound services:{Service[label=Sanghi ride assistance"
+                            "Bound services:{Service[label=Sangi ride assistance"
                             in shell("dumpsys", "accessibility")
                         ):
                             break
@@ -396,7 +396,6 @@ if __name__ == "__main__":
     args = ap.parse_args()
     if args.expo:
         QA = "in.sanghi.mobile.qa"
-        TALK_BUTTON = "Talk to Sangi"
     SERIAL = args.serial
     assert SERIAL.startswith("emulator-") and shell("getprop", "ro.kernel.qemu") == "1"
     assert all(c in SCENARIOS for c in args.cases)

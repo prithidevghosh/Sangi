@@ -75,13 +75,13 @@ final class Backend {
       if (!r.isSuccessful()) {
         String message =
             switch (r.code()) {
-              case 503 -> "Sanghi’s voice service isn’t configured yet. Contact the project owner.";
-              case 401 -> "This build needs to be paired with the Sanghi backend.";
+              case 503 -> "Sangi’s voice service isn’t configured yet. Contact the project owner.";
+              case 401 -> "This build needs to be paired with the Sangi backend.";
               case 403 -> "This invitation is invalid or has already been used.";
-              case 429 -> "Sanghi’s pilot voice allowance has been reached. Try again tomorrow.";
+              case 429 -> "Sangi’s pilot voice allowance has been reached. Try again tomorrow.";
               case 409 ->
                   "Another session or booking decision is still active. Check Uber and try again.";
-              default -> "Sanghi’s server returned HTTP " + r.code() + ".";
+              default -> "Sangi’s server returned HTTP " + r.code() + ".";
             };
         throw new IOException(message);
       }

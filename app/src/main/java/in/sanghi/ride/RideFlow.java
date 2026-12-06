@@ -123,7 +123,7 @@ final class RideFlow {
       return;
     }
     if (RideAccess.current == null) {
-      finishError(cb, "Enable Sanghi ride assistance in Android Settings.");
+      finishError(cb, "Enable Sangi ride assistance in Android Settings.");
       return;
     }
     generation++;

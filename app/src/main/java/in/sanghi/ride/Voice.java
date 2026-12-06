@@ -6,7 +6,7 @@ import android.os.*;
 
 public final class Voice extends Service {
   static Voice active;
-  String caption = "Connecting to Sanghi…";
+  String caption = "Connecting to Sangi…";
   LiveSession live;
   RideFlow flow;
 
@@ -32,7 +32,7 @@ public final class Voice extends Service {
     startForeground(
         7,
         new Notification.Builder(this, "talk")
-            .setContentTitle("Sanghi is listening")
+            .setContentTitle("Sangi is listening")
             .setContentText("Voice assistance for your Uber ride")
             .setSmallIcon(R.drawable.mark)
             .setOngoing(true)

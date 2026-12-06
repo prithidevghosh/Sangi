@@ -37,7 +37,7 @@ class RideCheckpoint(BaseModel):
 
 
 def create_app(*, devices, access_token, db, upstream, model):
-    app = FastAPI(title="Sanghi voice and rides", version="1.0")
+    app = FastAPI(title="Sangi voice and rides", version="1.0")
     store = BookingStore(db)
     sessions = {}
 

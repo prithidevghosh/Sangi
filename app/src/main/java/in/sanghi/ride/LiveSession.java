@@ -36,7 +36,7 @@ final class LiveSession extends WebSocketListener {
     if (closed.get()) return;
     int mode = owner.getSystemService(AudioManager.class).getMode();
     if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION) {
-      fail("Voice paused for a call. Return to Sanghi to review the ride.");
+      fail("Voice paused for a call. Return to Sangi to review the ride.");
       return;
     }
     if (SystemClock.elapsedRealtime() - activityAt > 180000) {
@@ -74,11 +74,11 @@ final class LiveSession extends WebSocketListener {
                 String reason = ex.getMessage();
                 fail(
                     reason != null
-                            && (reason.startsWith("Sanghi")
+                            && (reason.startsWith("Sangi")
                                 || reason.startsWith("This build")
                                 || reason.startsWith("Another session"))
                         ? reason
-                        : "Couldn’t reach Sanghi’s server. Check the Wi-Fi connection.");
+                        : "Couldn’t reach Sangi’s server. Check the Wi-Fi connection.");
               }
             });
     main.postDelayed(
@@ -175,7 +175,7 @@ final class LiveSession extends WebSocketListener {
                   int n = rec.read(buf, 0, buf.length);
                   if (n < 0) throw new IllegalStateException();
                   if (n == 0) continue;
-                  // Keep silence timing while the speaker is active; never feed Sanghi's spoken
+                  // Keep silence timing while the speaker is active; never feed Sangi's spoken
                   // "yes" back as the rider.
                   if (SystemClock.elapsedRealtime() < muteUntil) Arrays.fill(buf, 0, n, (byte) 0);
                   send(
@@ -269,7 +269,7 @@ final class LiveSession extends WebSocketListener {
   }
 
   public void onFailure(WebSocket w, Throwable e, Response r) {
-    fail("Sanghi’s server disconnected. Check your connection and try again.");
+    fail("Sangi’s server disconnected. Check your connection and try again.");
   }
 
   public void onClosing(WebSocket w, int code, String reason) {

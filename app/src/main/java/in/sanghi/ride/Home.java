@@ -77,7 +77,7 @@ public final class Home extends Activity {
     LinearLayout bar = new LinearLayout(this);
     bar.setGravity(Gravity.CENTER_VERTICAL);
     page.addView(bar);
-    TextView word = label("Sanghi", 38, INK);
+    TextView word = label("Sangi", 38, INK);
     word.setTypeface(serif);
     bar.addView(word, new LinearLayout.LayoutParams(0, -2, 1));
     setup = label("Settings", 16, INK);
@@ -118,7 +118,7 @@ public final class Home extends Activity {
     status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     page.addView(status);
     gap(page, 10);
-    button = label("Talk to Sanghi", 22, PAPER);
+    button = label("Talk to Sangi", 22, PAPER);
     button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
     button.setGravity(Gravity.CENTER);
     button.setBackground(box(INK, 34, 0));
@@ -139,7 +139,7 @@ public final class Home extends Activity {
     if (!msg.contentEquals(details.getText())) details.setText(msg);
     String state = Voice.active != null ? Voice.active.caption : "Ready when you are";
     if (!state.contentEquals(status.getText())) status.setText(state);
-    String action = Voice.active == null ? "Talk to Sanghi" : "End voice session";
+    String action = Voice.active == null ? "Talk to Sangi" : "End voice session";
     if (!action.contentEquals(button.getText())) button.setText(action);
   }
 
@@ -164,10 +164,10 @@ public final class Home extends Activity {
   void access() {
     var notice =
         new AlertDialog.Builder(this)
-            .setTitle("Let Sanghi help inside Uber")
+            .setTitle("Let Sangi help inside Uber")
             .setMessage(
                 getString(R.string.disclosure)
-                    + " Enable Sanghi ride assistance, then return here.")
+                    + " Enable Sangi ride assistance, then return here.")
             .setPositiveButton(
                 "Open settings",
                 (d, w) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
@@ -181,7 +181,7 @@ public final class Home extends Activity {
     l.setPadding(dp(22), dp(12), dp(22), 0);
     l.addView(
         label(
-            "Sanghi connects to its voice server when you tap Talk. The microphone stays active"
+            "Sangi connects to its voice server when you tap Talk. The microphone stays active"
                 + " while you use Uber.",
             16,
             MUTED));
@@ -197,7 +197,7 @@ public final class Home extends Activity {
     clear.setOnClickListener(v -> reviewCheckpoint());
     var shown =
         new AlertDialog.Builder(this)
-            .setTitle("Sanghi settings")
+            .setTitle("Sangi settings")
             .setView(l)
             .setNegativeButton("Close", null)
             .create();

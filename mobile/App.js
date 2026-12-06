@@ -51,11 +51,11 @@ export default function App() {
         const allowed = await PermissionsAndroid.check(mic) ||
           await PermissionsAndroid.request(mic) === PermissionsAndroid.RESULTS.GRANTED;
         if (allowed) await Ride.startVoice();
-        else Alert.alert('Microphone access', 'Allow microphone access in Android Settings so Sanghi can hear your ride request.');
+        else Alert.alert('Microphone access', 'Allow microphone access in Android Settings so Sangi can hear your ride request.');
       }
       setRide(await Ride.status());
     } catch (error) {
-      Alert.alert('Sanghi', error.message);
+      Alert.alert('Sangi', error.message);
     } finally {
       handling.current = false;
       setBusy(false);
