@@ -1,9 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
   <uses-permission android:name="android.permission.RECORD_AUDIO"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
   <queries><package android:name="com.ubercab"/></queries>
   <application>
+    <activity android:name="in.sanghi.ride.CurrentPickup" android:exported="false"
+        android:excludeFromRecents="true" android:taskAffinity="${applicationId}.pickup"
+        android:configChanges="orientation|keyboardHidden|screenSize" android:theme="@style/Sanghi"/>
     <activity android:name="in.sanghi.ride.Home" android:exported="false" android:theme="@style/Sanghi"/>
     <service android:name="in.sanghi.ride.Voice" android:exported="false" android:foregroundServiceType="microphone"/>
     <service android:name="in.sanghi.ride.RideAccess" android:label="Sangi ride assistance" android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

@@ -32,7 +32,8 @@ final class RideFlow {
   int generation;
   String query = "", chosen = "", pickup = "", fare = "", product = "";
   List<String> shown = List.of();
-  String chosenPickup = "";
+  String chosenPickup = "", locatedAddress = "";
+  CurrentPickup.Request locationRequest;
   long deadline;
   boolean duplicateName;
 
@@ -58,6 +59,7 @@ final class RideFlow {
 
   void pause() {
     generation++;
+    cancelLocation();
     if (prefs.getBoolean("pending", false)) stage = Stage.UNCERTAIN;
     else stage = Stage.IDLE;
   }
@@ -96,9 +98,32 @@ final class RideFlow {
     return a == null ? null : a.screen();
   }
 
+  void cancelLocation() {
+    if (locationRequest != null) locationRequest.close();
+    locationRequest = null;
+    locatedAddress = "";
+  }
+
+  void locatePickup(Reply cb) {
+    if ((stage != Stage.NEED_PICKUP && stage != Stage.PICKUPS) || RideAccess.current == null) {
+      cb.send(json("ok", false, "message", "Start the pickup search again."));
+      return;
+    }
+    cancelLocation();
+    int token = generation;
+    locationRequest = new CurrentPickup.Request((address, problem) -> {
+      if (generation != token) return;
+      locatedAddress = address;
+      cb.send(address.isEmpty() ? json("ok", false, "message", problem) : json("ok", true));
+    });
+    locationRequest.start(RideAccess.current);
+  }
+
   void execute(String action, JSONObject args, Reply cb) {
     switch (action) {
-      case "search", "resume_destination", "search_pickup" -> search(action, args.optString("address"), cb);
+      case "search", "resume_destination", "search_pickup" -> search(action, args.optString("address"), args.optBoolean("forcePickup"), cb);
+      case "locate_pickup" -> locatePickup(cb);
+      case "search_current_pickup" -> search("search_pickup", locatedAddress, false, cb);
       case "select_pickup" -> select(args, true, cb);
       case "select" -> select(args, false, cb);
       case "quote" -> quote(args, cb);
@@ -113,7 +138,7 @@ final class RideFlow {
     }
   }
 
-  void search(String action, String address, Reply cb) {
+  void search(String action, String address, boolean forcePickup, Reply cb) {
     boolean forPickup = action.equals("search_pickup");
     boolean resuming = action.equals("resume_destination");
     if ((forPickup && stage != Stage.NEED_PICKUP && stage != Stage.PICKUPS) || (resuming && stage != Stage.PICKUP_SET)) {
@@ -137,6 +162,7 @@ final class RideFlow {
       finishError(cb, "Enable Sangi ride assistance in Android Settings.");
       return;
     }
+    cancelLocation();
     generation++;
     if (action.equals("search")) chosenPickup = "";
     stage = Stage.SEARCHING;
@@ -150,7 +176,7 @@ final class RideFlow {
     if (action.equals("search") && screen() == null)
       ctx.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     message("Looking in Uber for “" + address + "”…");
-    final boolean[] opened = {false}, typed = {false}, leftFare = {false}, retried = {false};
+    final boolean[] plannerOpened = {false}, opened = {false}, typed = {false}, leftFare = {false}, retried = {false};
     final String[] previous = {""}, stable = {""};
     final long[] first = {0}, wrote = {0};
     await(
@@ -160,7 +186,7 @@ final class RideFlow {
           if (s == null) return false;
           if (!forPickup && !resuming) {
             var location = ctx.getSystemService(android.location.LocationManager.class);
-            if ((location != null && !location.isLocationEnabled())
+            if (forcePickup || (location != null && !location.isLocationEnabled())
                 || s.has("(?iu)enter pickup (?:location|point)")) {
               stage = Stage.NEED_PICKUP;
               message("Where should Uber pick you up?");
@@ -180,6 +206,10 @@ final class RideFlow {
                   s.button("(?:Where to\\??|Enter (?:a )?destination|Search destination|Change"
                       + " destination)(?: · .*?)?");
               if (to != null) opened[0] = to.tap();
+              else if (forPickup && !plannerOpened[0]) {
+                var planner = s.button("Where to\\??");
+                if (planner != null) plannerOpened[0] = planner.tap();
+              }
             }
             return false;
           }
@@ -218,11 +248,15 @@ final class RideFlow {
           cb.send(json("ok", true, "options", new JSONArray(shown)));
           return true;
         },
-        () ->
-            finishError(
-                cb,
-                "Uber’s address suggestions weren’t readable. Check the Uber screen or try a more"
-                    + " specific address."));
+        () -> {
+          if (forPickup) {
+            stage = Stage.NEED_PICKUP;
+            cb.send(json("ok", false, "pickupRequired", true,
+                "message", "Uber did not show a clear pickup match. What nearby landmark should I search for?"));
+          } else {
+            finishError(cb, "Uber’s address suggestions weren’t readable. Try a more specific address.");
+          }
+        });
   }
 
   static List<String> labels(List<RideAccess.Row> opts) {

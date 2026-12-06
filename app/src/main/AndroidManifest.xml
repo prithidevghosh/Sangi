@@ -1,10 +1,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
   <uses-permission android:name="android.permission.RECORD_AUDIO"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
   <queries><package android:name="com.ubercab"/><package android:name="in.sanghi.fixture"/></queries>
   <application android:label="Sangi" android:icon="@drawable/mark" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@style/Sanghi">
+    <activity android:name="in.sanghi.ride.CurrentPickup" android:exported="false"
+        android:excludeFromRecents="true" android:taskAffinity="${applicationId}.pickup"
+        android:configChanges="orientation|keyboardHidden|screenSize" android:theme="@style/Sanghi"/>
     <activity android:name=".Home" android:exported="true" android:windowSoftInputMode="adjustResize">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>
