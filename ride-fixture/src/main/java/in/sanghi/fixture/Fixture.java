@@ -71,7 +71,18 @@ public final class Fixture extends Activity {
     else registerReceiver(controls, f);
     base();
     text("Ride test fixture");
-    button("Where to?", v -> search());
+    if (flags.getBoolean("nestedHome", false)) {
+      var outer = new FrameLayout(this);
+      outer.setOnClickListener(v -> {}); // Container consumes a click without opening the planner.
+      var inner = new FrameLayout(this);
+      int[] attempts = {0};
+      inner.setOnClickListener(v -> { if (++attempts[0] == 2) search(); });
+      var label = new TextView(this);
+      label.setContentDescription("Where to?");
+      inner.addView(label, -1, 120);
+      outer.addView(inner, -1, 120);
+      page.addView(outer, -1, 150);
+    } else button("Where to?", v -> search());
   }
 
   protected void onDestroy() {

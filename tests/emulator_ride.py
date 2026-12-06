@@ -35,6 +35,7 @@ SCENARIOS = (
     "decline",
     "missing_pickup",
     "current_location_off",
+    "nested_home_pickup",
     "current_location_fix",
     "uncertain",
     "stale_checkpoint",
@@ -176,6 +177,7 @@ def prepare(case, first):
     flags = {
         "acBooking": case == "ac_booking",
         "refinedPickup": case in {"pickup_pin_change", "pickup_pin_decline"},
+        "nestedHome": case == "nested_home_pickup",
         "multi": case == "multi_step",
         "compareFares": case in {"compare_fares", "fare_retry"},
         "loadingFares": case == "fare_retry",
@@ -277,7 +279,7 @@ async def exercise(ws, case):
         assert fresh.get("state") == "need_destination_from_here" and counts() == 1, fresh
         return received
 
-    if case in {"current_location_off", "current_location_fix", "fare_during_dropoff", "fare_already_open", "replace_stale_dropoff"}:
+    if case in {"nested_home_pickup", "current_location_off", "current_location_fix", "fare_during_dropoff", "fare_already_open", "replace_stale_dropoff"}:
         old_mode = shell("settings", "get", "secure", "location_mode")
         location_on = case == "current_location_fix"
         shell("cmd", "location", "set-location-enabled", str(location_on).lower())

@@ -54,6 +54,33 @@ class LiveTurnTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("1234", messages[1])
         self.assertTrue(all(c.args == ("status", {}) for c in session.command.await_args_list))
 
+    async def test_status_question_during_pickup_waits_for_the_actual_result(self):
+        session = VoiceSession(AsyncMock(), "", "", "", "tester", None)
+        session.google = AsyncMock()
+        started, finished = asyncio.Event(), asyncio.Event()
+        result = {"ok": True, "state": "need_pickup", "question_to_ask": "Which landmark?"}
+        async def lookup(name, args):
+            session.ride.state = "pickup_lookup"
+            started.set()
+            await finished.wait()
+            session.ride.state = "need_pickup"
+            return result
+        session.ride.handle = AsyncMock(side_effect=lookup)
+        async def messages():
+            yield json.dumps({"toolCall":{"functionCalls":[{"id":"original", "name":"set_ride_destination"}]}})
+            await started.wait()
+            yield json.dumps({"toolCall":{"functionCalls":[{"id":"followup", "name":"ride_status"}]}})
+            finished.set()
+            await session.worker
+        session.google.__aiter__.side_effect = messages
+        await asyncio.wait_for(session.from_google(), 2)
+        replies = [json.loads(c.args[0])["toolResponse"]["functionResponses"][0]
+                   for c in session.google.send.await_args_list]
+        self.assertEqual([(r["id"], r["response"]) for r in replies],
+                         [("original", result), ("followup", result)])
+        session.ride.handle.assert_awaited_once()
+        session.clear_fare_speech()
+
     async def test_silent_fare_result_requests_speech_once_without_reissuing_a_device_command(self):
         session = VoiceSession(AsyncMock(), "", "", "", "tester", None)
         session.google = AsyncMock()
