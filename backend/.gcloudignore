@@ -9,3 +9,4 @@
 !destination_*.pcm.gz
 !clarify_*.pcm.gz
 !requested_*.pcm.gz
+!assigned_*.pcm.gz

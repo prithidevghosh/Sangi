@@ -135,3 +135,16 @@ class ReplyLatencyTest(unittest.IsolatedAsyncioTestCase):
         self.session.command.assert_awaited_once_with("status", {})
         self.assertFalse(self.session.request_spoken)
         self.assertFalse(self.frames())  # The dynamic driver details still go through speech verification.
+
+    async def test_assignment_clip_requires_a_successful_assignment_on_the_phone(self):
+        self.session.evidence.tool_result("book_ride", {"ok": True, "state": "driver_assigned"})
+        for action, ok, state in (("submit", True, "searching_driver"),
+                                  ("status", False, "driver_assigned"), ("quote", True, "driver_assigned")):
+            self.session.evidence.observe(action, {"ok": ok, "state": state})
+            self.assertFalse(await self.session.speak_assignment("en"))
+        self.assertFalse(self.frames())
+        self.session.evidence.observe("status", {"ok": True, "state": "driver_assigned"})
+        self.assertFalse(await self.session.speak_assignment("bn"))
+        self.assertTrue(await self.session.speak_assignment("hi"))
+        self.assertTrue(self.frames())
+        self.assertFalse(self.session.ride.armed)
