@@ -21,6 +21,15 @@ YES = {
 }
 
 
+# These approve a pickup spot only; they never authorize the initial ride charge.
+PICKUP_YES = {normalize(phrase) for phrase in (
+    "yes that's the spot", "yes that's correct", "yes that is correct", "yes pick me up there",
+    "that's the right pickup", "हाँ यहीं से", "हां यहीं से", "हाँ यही सही है", "हां यही सही है",
+    "हाँ यही है", "हां यही है", "हाँ वहीं से", "हाँ यहीं से पिकअप कर लो",
+    "হ্যাঁ এখান থেকেই", "ஆம் இங்கேதான்", "అవును ఇక్కడే", "ಹೌದು ಇಲ್ಲಿಯೇ", "हो इथूनच",
+)}
+
+
 def valid_fare(value):
     return (
         isinstance(value, str)
@@ -505,7 +514,8 @@ class Ride:
             if self.can_list_fares:
                 return menu
             return error("I could not verify the requested vehicle on this Uber screen.", available=offers)
-        if heard not in YES and not (
+        approvals = YES | PICKUP_YES if name == "confirm_pickup_spot" else YES
+        if heard not in approvals and not (
             self.challenge
             and heard.isdecimal()
             and int(heard) == self.challenge

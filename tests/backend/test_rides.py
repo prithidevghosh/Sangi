@@ -88,7 +88,7 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(self.ticket, initial["ticket"])
         self.assertFalse((await self.ride.handle("confirm_pickup_spot", {"ticket": initial["ticket"]}))["ok"])
         self.assertEqual(self.actions, ["submit"])
-        self.ride.reply, self.ride.armed = "हाँ", True
+        self.ride.reply, self.ride.armed = "हाँ यही सही है", True
         changed = await self.ride.handle("confirm_pickup_spot", {"ticket": initial["ticket"]})
         self.assertIn("Park Road", changed["question_to_ask"])
         self.assertNotEqual(initial["ticket"], changed["ticket"])
