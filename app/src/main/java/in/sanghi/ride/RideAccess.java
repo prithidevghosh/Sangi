@@ -328,9 +328,12 @@ public final class RideAccess extends AccessibilityService {
           + PRODUCT.pattern() + ")(?:\\s+now)?") || s.equalsIgnoreCase("Book now");
     }
 
-    Row commit() {
+    Row commit(String product) {
       List<Row> hits = new ArrayList<>();
-      for (var r : rows) if (isCommit(r.label)) hits.add(r);
+      for (var r : rows) {
+        if (r.label.matches("(?iu)(?:choose|request|confirm|book) (?:ride|" + Pattern.quote(product) + ")")
+            || r.label.matches("(?iu)book now|confirm pick.?up")) hits.add(r);
+      }
       return hits.size() == 1 ? hits.get(0) : null;
     }
 
@@ -418,7 +421,7 @@ public final class RideAccess extends AccessibilityService {
 
     boolean pickupReview(
         String pickup, String chosen, boolean duplicate, String product, String fare) {
-      Row b = commit();
+      Row b = commit(product);
       if (b == null
           || !b.label.matches("(?iu)confirm pick.?up")
           || !pickup.equals(pickup())
@@ -431,13 +434,60 @@ public final class RideAccess extends AccessibilityService {
       return has("(?iu).*" + Pattern.quote(product) + ".*" + Pattern.quote(fare) + ".*");
     }
 
+    // Bind each value to a field on the assigned-driver screen. Ignore chat, PINs,
+    // notification text and ambiguous values rather than reading an entire screen aloud.
+    String tripField(String ids, String prefix, String format) {
+      var values = new LinkedHashSet<String>();
+      var labelled = Pattern.compile("(?iu)^(?:" + prefix + ")\\s*[:·,]\\s*(.+)$");
+      for (var n : nodes) {
+        if (n.isPassword() || n.isEditable()) continue;
+        String value = own(n);
+        String id = str(n.getViewIdResourceName()).replaceFirst("^.*/", "");
+        var m = labelled.matcher(value);
+        if (m.matches()) value = m.group(1).trim();
+        else if (!id.matches("(?i)(?:.*_)?(?:" + ids + ")")) continue;
+        if (value.matches(format)) values.add(value);
+      }
+      return values.size() == 1 ? values.iterator().next() : "";
+    }
+
+    static final String PLATE = "(?i)(?:[A-Z]{2}[ -]?[0-9]{1,2}[ -]?[A-Z]{0,3}[ -]?[0-9]{4}"
+        + "|[0-9]{2}[ -]?BH[ -]?[0-9]{4}[ -]?[A-Z]{1,2})";
+    static final String ETA = "(?iu)[0-9]{1,3}(?:\\s*[-–]\\s*[0-9]{1,3})?\\s*(?:min(?:ute)?s?|मिनट)(?: away)?";
+
+    org.json.JSONObject driverDetails() {
+      var details = RideFlow.json();
+      String driver = tripField("driver_(?:first_)?name", "driver(?: name)?", "[\\p{L}\\p{M} .’'-]{1,55}");
+      String vehicle = tripField("vehicle_(?:model|description|make_model)|car_model", "car|vehicle(?: model)?",
+          "[\\p{L}\\p{M}0-9][\\p{L}\\p{M}0-9 .-]{1,55}");
+      String plate = tripField("license_plate(?:_number)?|number_plate|vehicle_(?:registration|plate|number)",
+          "license plate|number plate|registration|vehicle number", PLATE);
+      String eta = tripField("pickup_eta|driver_eta|arrival_eta", "pickup ETA|driver ETA|arriving in", ETA);
+      for (var n : nodes) {
+        if (n.isEditable() || n.isPassword()) continue;
+        String label = own(n);
+        if (plate.isEmpty() && label.matches(PLATE)
+            && nodes.stream().map(Screen::own).filter(t -> t.matches(PLATE)).distinct().count() == 1) plate = label;
+        var arrival = Pattern.compile("(?iu)^(?:your driver arrives in |arriving in |driver arriving in )(" + ETA + ")$").matcher(label);
+        if (eta.isEmpty() && arrival.matches()) eta = arrival.group(1);
+      }
+      try {
+        if (!driver.isEmpty()) details.put("driver", driver);
+        if (!vehicle.isEmpty()) details.put("car", vehicle);
+        if (!plate.isEmpty()) details.put("plate", plate);
+        if (!eta.isEmpty()) details.put("eta", eta);
+      } catch (org.json.JSONException invalid) { throw new IllegalStateException(invalid); }
+      return details;
+    }
+
     String trip() {
       if (has(
-          "(?iu)(your driver is on the way|driver is arriving|meet (?:your driver|at the pickup"
+          "(?iu)(your driver is on the way|driver is arriving|your driver has arrived|driver assigned|आपका ड्राइवर रास्ते में है|आपका ड्राइवर आ गया है|meet (?:your driver|at the pickup"
               + " point))([ .!].*)?")) return "driver_assigned";
+      if (has("(?iu)arriving in [0-9]+ min(?:ute)?s?") && driverDetails().has("plate")) return "driver_assigned";
       if (has(
           "(?iu)(looking for (?:your |a )?(?:ride|driver)|finding (?:your |a"
-              + " )?(?:ride|driver)|matching you with a driver|searching for (?:your |a )?driver)(["
+              + " )?(?:ride|driver)|matching you with a driver|confirming your ride|requesting your ride|searching for (?:your |a )?driver)(["
               + " .!…].*)?")) return "searching_driver";
       return "";
     }

@@ -566,14 +566,11 @@ final class RideFlow {
   }
 
   boolean selectedFor(RideAccess.Screen s, RideAccess.Screen.Offer o) {
-    var b = s.commit();
+    var b = s.commit(o.product());
     if (b == null) return false;
-    var named = RideAccess.Screen.PRODUCT.matcher(b.label);
-    if (named.find())
-      return RideAccess.norm(named.group())
-          .replace(" ", "")
-          .equals(RideAccess.norm(o.product()).replace(" ", ""));
-    return o.row().action.isSelected() || o.row().action.isChecked();
+    if (b.label.matches("(?iu)(?:choose|request|confirm|book) " + java.util.regex.Pattern.quote(o.product()))) return true;
+    return o.label().toLowerCase(Locale.ROOT).startsWith("selected,")
+        || o.row().action.isSelected() || o.row().action.isChecked();
   }
 
   void book(JSONObject a, Reply cb) {
@@ -590,8 +587,7 @@ final class RideFlow {
     var o = s == null ? null : exactOffer(s, product);
     if (o == null
         || !selectedFor(s, o)
-        || !s.showsDestination(chosen, duplicateName)
-        || !pickup.equals(s.pickup())
+        || !pickup.equals(routePickup(s))
         || SystemClock.elapsedRealtime() > deadline) {
       stage = Stage.IDLE;
       cb.send(
@@ -621,7 +617,7 @@ final class RideFlow {
       return;
     }
     stage = Stage.SUBMITTING;
-    var button = s.commit();
+    var button = s.commit(product);
     String firstButton = button.label;
     boolean sent = button.tap();
     if (!sent) {
@@ -640,11 +636,11 @@ final class RideFlow {
             continued[0] =
                 true; // Only this distinct step for the same reviewed quote, never replay the first
             // click.
-            now.commit().tap();
+            now.commit(product).tap();
             return false;
           }
           if (now.trip().isBlank()) return false;
-          report(now.trip(), cb);
+          report(now, cb);
           return true;
         },
         () ->
@@ -654,19 +650,29 @@ final class RideFlow {
                     + " action."));
   }
 
-  void report(String result, Reply cb) {
+  void report(RideAccess.Screen screen, Reply cb) {
+    String result = screen.trip();
     stage = Stage.REQUESTED;
     message(
         result.equals("driver_assigned")
             ? "Uber shows a driver assigned."
             : "Uber is looking for a driver.");
-    cb.send(json("ok", true, "state", result));
+    cb.send(json("ok", true, "state", result, "details",
+        result.equals("driver_assigned") ? screen.driverDetails() : json()));
   }
 
   void status(Reply cb) {
     var s = screen();
+    if (s != null && s.has("(?iu)(?:your |this )?(?:trip|ride) (?:was |is )?cancelled")) {
+      cb.send(json("ok", true, "state", "trip_cancelled"));
+      return;
+    }
+    if (s != null && s.has("(?iu)(?:your )?(?:trip|ride) (?:complete|completed|has ended)")) {
+      cb.send(json("ok", true, "state", "trip_ended"));
+      return;
+    }
     if (s != null && !s.trip().isEmpty()) {
-      report(s.trip(), cb);
+      report(s, cb);
       return;
     }
     cb.send(

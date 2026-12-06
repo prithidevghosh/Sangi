@@ -24,6 +24,7 @@ SERIAL = ""
 TALK_BUTTON = "Talk to Sangi"
 SCENARIOS = (
     "success",
+    "ac_booking",
     "fare_change",
     "compare_fares",
     "fare_retry",
@@ -163,6 +164,7 @@ def prepare(case, first):
     # Set the isolated fixture's starting conditions before its first Activity opens.
     # Android can discard launch extras when another task quickly becomes foreground.
     flags = {
+        "acBooking": case == "ac_booking",
         "multi": case == "multi_step",
         "compareFares": case in {"compare_fares", "fare_retry"},
         "loadingFares": case == "fare_retry",
@@ -212,7 +214,7 @@ async def exercise(ws, case):
         async with asyncio.timeout(28):
             while True:
                 msg = json.loads(await ws.recv())
-                if "realtimeInput" in msg:
+                if "audio" in msg.get("realtimeInput", {}):
                     assert (
                         msg["realtimeInput"]["audio"]["mimeType"]
                         == "audio/pcm;rate=16000"
@@ -369,8 +371,8 @@ async def exercise(ws, case):
         options = await tool("set_ride_destination", search, "search")
     assert options.get("state") == "choose_destination", options
     assert options["options"] == [
-        "Blue Peacock Library · North Gate, Bengaluru",
-        "Blue Peacock Library · South Gate, Bengaluru",
+        ("Blue Peacock Library North Gate" if case == "ac_booking" else "Blue Peacock Library") + " · North Gate, Bengaluru",
+        ("Blue Peacock Library South Gate" if case == "ac_booking" else "Blue Peacock Library") + " · South Gate, Bengaluru",
     ], options
     if case == "wrong_address":
         shell(
@@ -390,6 +392,15 @@ async def exercise(ws, case):
     quote = await tool(
         "confirm_destination", {"number": 2, "ticket": options["ticket"]}, "pick"
     )
+    if case == "ac_booking":
+        assert quote["state"] == "choose_vehicle", quote
+        await spoken_question()
+        await send({"serverContent":{"modelTurn":{"parts":[{"inlineData":{
+            "mimeType":"audio/pcm;rate=24000","data":base64.b64encode(bytes(96000)).decode()}}]}}})
+        await asyncio.sleep(0.12)
+        await send({"serverContent":{"interrupted":True}})
+        await user("Uber Go AC बुक कर दो")
+        quote = await tool("choose_ride_vehicle", {"ticket":quote["ticket"], "vehicle":"Uber Go AC"}, "ac")
     if case == "fare_retry":
         assert not quote["ok"] and counts() == 0, quote
         shell("am", "broadcast", "-a", FIX + ".CHANGE", "-p", FIX, "--ez", "faresReady", "true")
@@ -475,12 +486,26 @@ async def exercise(ws, case):
         assert (
             result["state"] in ("searching_driver", "driver_assigned") and counts() == 1
         ), result
-        if case == "success":
+        if case in {"success", "ac_booking"}:
             duplicate = await tool("book_ride", {"ticket": quote["ticket"]}, "booking")
             assert duplicate == result and counts() == 1, duplicate
-            await asyncio.sleep(2.7)
+            if case == "ac_booking":
+                # The rider stays silent. The backend should announce assignment on its own.
+                await spoken_question()
+                async with asyncio.timeout(15):
+                    while True:
+                        msg = json.loads(await ws.recv())
+                        notice = msg.get("realtimeInput", {}).get("text", "")
+                        if "driver_assigned" in notice:
+                            assert all(part in notice for part in ("Asha", "White Swift Dzire", "KA 01 AB 2345", "4 minutes"))
+                            assert "9876" not in notice and counts() == 1
+                            break
+            else:
+                await asyncio.sleep(2.7)
             status = await tool("ride_status", {}, "status")
             assert status["state"] == "driver_assigned", status
+            assert status["details"] == {"driver":"Asha", "car":"White Swift Dzire",
+                                         "plate":"KA 01 AB 2345", "eta":"4 minutes"}, status
     assert received > 0
     return received
 

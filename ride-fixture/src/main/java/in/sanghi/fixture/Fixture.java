@@ -15,6 +15,7 @@ public final class Fixture extends Activity {
   LinearLayout page, results;
   String query = "", chosen = "", product = "Uber Go", state = "home";
   int price = 184;
+  boolean acBooking;
   boolean compareFares, loadingFares, needsBranch, dropAlreadySet, staleAirport;
   String pickup = "Lake Road Gate 2";
   boolean multi, missingPickup, unknownResult, replaceOptions, submitted;
@@ -53,6 +54,8 @@ public final class Fixture extends Activity {
     loadingFares = flags.getBoolean("loadingFares", false);
     compareFares = flags.getBoolean("compareFares", false);
     if (compareFares) product = "Auto";
+    acBooking = flags.getBoolean("acBooking", false);
+    if (acBooking) product = "Non AC Saver";
     multi = flags.getBoolean("multi", false);
     missingPickup = flags.getBoolean("missingPickup", false);
     unknownResult = flags.getBoolean("unknown", false);
@@ -166,6 +169,7 @@ public final class Fixture extends Activity {
     for (String branch : branches) {
       if (airport && query.contains("Terminal 1") && !branch.equals("Terminal 1")) continue;
       String title = airport ? "Kempegowda International Airport" : query;
+      if (acBooking) title += " " + branch;
       String label = title + " · " + (replaceOptions ? "Revised " : "") + branch + ", Bengaluru";
       Button row = new Button(this);
       row.setId(View.generateViewId());
@@ -209,6 +213,23 @@ public final class Fixture extends Activity {
   void quote() {
     state = "quote";
     base();
+    if (acBooking) {
+      text("Choose a ride");
+      button(pickup + " to " + chosen.split(" · ")[0], v -> search());
+      var list = new LinearLayout(this);
+      list.setOrientation(1);
+      list.setId(R.id.order_selection_order_list);
+      page.addView(list);
+      for (String name : new String[]{"Uber Go AC", "Non AC Saver"}) {
+        var row = new Button(this);
+        String cost = name.equals("Uber Go AC") ? "₹184" : "₹170";
+        row.setContentDescription((name.equals(product) ? "Selected, " : "") + name + ", Fare " + cost + ", 3 minutes");
+        row.setOnClickListener(v -> { product = name; quote(); });
+        list.addView(row);
+      }
+      button("Choose " + product, v -> submit());
+      return;
+    }
     route();
     if (staleAirport && chosen.equals("Previous Workspace")) {
       text("Choose a ride");
@@ -253,6 +274,11 @@ public final class Fixture extends Activity {
           () -> {
             base();
             text("Your driver is on the way");
+            text("Driver: Asha");
+            text("Vehicle: White Swift Dzire");
+            text("KA 01 AB 2345");
+            text("Arriving in 4 minutes");
+            text("Ride PIN: 9876");
           },
           2500);
   }
