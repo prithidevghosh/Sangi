@@ -44,6 +44,7 @@ public final class TrustedContactActivity extends Activity {
 
   @Override public void onResume() {
     super.onResume();
+    if (!FamilySharing.require(this)) { finish(); return; }
     prefs.registerOnSharedPreferenceChangeListener(changed);
     if (draft != null) question = draft.getText().toString();
     render();

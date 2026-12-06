@@ -49,7 +49,7 @@ final class TrustedWhatsApp {
   static boolean begin(Context c, String question) {
     var p = prefs(c);
     String phone = p.getString("phone", ""), name = p.getString("name", "");
-    if (unresolved(state(c)) || RideAccess.current == null || name.isEmpty()
+    if (!FamilySharing.linked(c) || unresolved(state(c)) || RideAccess.current == null || name.isEmpty()
         || !phone.isEmpty() && !phone.matches("\\+[1-9][0-9]{6,14}") || question.isBlank()) return false;
     String body = message(name, question, UUID.randomUUID().toString().substring(0, 8));
     if (!p.edit().putString("body", body).putString("state", "composing").remove("reply")
@@ -65,7 +65,7 @@ final class TrustedWhatsApp {
   }
 
   static void schedule(Context c) {
-    if (scheduled || !unresolved(state(c))) return;
+    if (!FamilySharing.linked(c) || scheduled || !unresolved(state(c))) return;
     scheduled = true;
     Context app = c.getApplicationContext();
     main.postDelayed(() -> {
@@ -107,6 +107,7 @@ final class TrustedWhatsApp {
   }
 
   static void observe(Context context) {
+    if (!FamilySharing.linked(context)) return;
     var p = prefs(context);
     String state = state(context), body = p.getString("body", "");
     if (body.isEmpty() || !unresolved(state)) return;
@@ -163,11 +164,15 @@ final class TrustedWhatsApp {
     int sent = -1;
     for (int i=0; i<bubbles.size(); i++) if (bubbles.get(i).outgoing && body.equals(bubbles.get(i).text)) sent = i;
     if (sent < 0) return;
-    if (state.equals("checking_send")) p.edit().putString("state", "waiting").apply();
+    if (state.equals("checking_send")) {
+      p.edit().putString("state", "waiting").apply();
+      FamilyEvent.record(context, "message", "trusted_sent");
+    }
     for (int i = bubbles.size() - 1; i > sent; i--) {
       var next = bubbles.get(i);
       if (next.outgoing || next.text.isBlank()) continue;
       String answer = next.text.length() > 500 ? next.text.substring(0,500) : next.text;
+      FamilyEvent.record(context, "message", "trusted_reply");
       p.edit().putString("state", classify(answer)).putString("reply", answer).commit();
       return;
     }

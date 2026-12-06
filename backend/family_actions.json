@@ -29,5 +29,8 @@
   "message_check": ["message", "Sangi", "Checked a message"],
   "screened": ["call", "Phone", "Screened an incoming call"],
   "call_check": ["call", "Sangi", "Reviewed call safety"],
-  "call_report": ["call", "Sangi", "Used the call safety checklist"]
+  "call_report": ["call", "Sangi", "Used the call safety checklist"],
+  "whatsapp_review": ["message", "WhatsApp", "Checked a WhatsApp message"],
+  "trusted_sent": ["message", "WhatsApp", "Sent a trusted-contact check"],
+  "trusted_reply": ["message", "WhatsApp", "Received a trusted-contact reply"]
 }

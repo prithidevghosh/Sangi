@@ -1,4 +1,5 @@
 """Check bubble selection, offline fraud advice and a trusted-contact round trip."""
+from linked_device_fixture import seed_linked_qa
 import argparse
 import re
 import shlex
@@ -11,6 +12,7 @@ def run(serial, live_gemini=False):
         return subprocess.check_output(["adb", "-s", serial, "shell", shlex.join(args)], text=True, timeout=18)
     assert serial.startswith("emulator-") and shell("getprop", "ro.kernel.qemu").strip() == "1"
     qa, fixture = "in.sanghi.ride.qa", "in.sanghi.fixture"
+    seed_linked_qa(serial)
     def nodes():
         shell("uiautomator","dump","/data/local/tmp/whatsapp-test.xml")
         result = list(ET.fromstring(shell("cat","/data/local/tmp/whatsapp-test.xml")).iter("node"))

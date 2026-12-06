@@ -19,6 +19,7 @@ public final class WhatsAppAssessment extends Activity {
 
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
+    if (!FamilySharing.require(this)) { finish(); return; }
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     selected = getIntent().getStringExtra("selected");
     setIntent(new Intent());
@@ -84,6 +85,7 @@ public final class WhatsAppAssessment extends Activity {
   }
 
   private void result(JSONObject row, String source) {
+    FamilyEvent.record(this, "message", "whatsapp_review");
     screen();
     label(row.optString("title"), 28);
     label(row.optString("reason"), 20);

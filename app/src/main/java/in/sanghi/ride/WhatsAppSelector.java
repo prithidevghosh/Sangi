@@ -54,6 +54,7 @@ final class WhatsAppSelector {
   }
 
   private void sync() {
+    if (!FamilySharing.linked(service)) { close(); return; }
     var root = service.foregroundRoot(TrustedWhatsApp.PACKAGE);
     String current = chat(root);
     if (current.isEmpty()) { close(); return; }

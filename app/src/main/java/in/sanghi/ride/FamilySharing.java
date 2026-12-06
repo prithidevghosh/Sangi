@@ -68,6 +68,7 @@ public final class FamilySharing extends Activity {
           .setMessage("New activity will stop appearing in this family’s journal. Join a family again to use Sangi.")
           .setNegativeButton("Stay connected", null)
           .setPositiveButton("Leave family", (d, which) -> request("DELETE", "/device", null, ignored -> {
+            TrustedWhatsApp.prefs(this).edit().remove("state").remove("body").remove("reply").apply();
             remember(new JSONObject());
             stopService(new Intent(this, Voice.class));
           })).show());
