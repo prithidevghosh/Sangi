@@ -15,14 +15,19 @@ SENSITIVE = re.compile(
     r"payment|transfer|पासवर्ड|ऑटो|[ऊउ]बर|राइड|बुक|किराया|ड्राइवर|ओटीपी|कॉल|मैसेज|धोख|यूट्यूब|"
     r"উবার|বুক|ভাড়া|ওটিপি|புக்|ஊபர்|மோசடி|బుక్|మోసం|ಕರೆ|બુક", re.I,
 )
+QUESTIONS = {
+    "ask_destination": ("destination", "Where would you like to go?", "आपको कहाँ जाना है?"),
+    "ask_city": ("clarify_city", "Which city is that in?", "वह किस शहर में है?"),
+    "ask_pickup": ("clarify_pickup", "Where should the driver pick you up?", "गाड़ी आपको कहाँ से ले?"),
+}
 BEGIN_REPLY = {
     "name": "begin_reply",
     "description": "For ordinary conversation, select chat before you answer. For a NEW request "
-                   "to get a ride with no destination, select ask_destination before asking where to go. "
+                   "to get a ride with no destination, select ask_destination before asking where to go. When a generic place needs its city, use ask_city; use ask_pickup for a missing pickup. "
                    "Use normal action tools for places already supplied, current pickup, video, safety, "
                    "real-time information or any action/status. Never use chat for these topics.",
     "parameters": {"type": "OBJECT", "properties": {
-        "kind": {"type": "STRING", "enum": ["chat", "ask_destination"]},
+        "kind": {"type": "STRING", "enum": ["chat", *QUESTIONS]},
         "language": {"type": "STRING", "description": "ISO language code of the rider's spoken language."}},
         "required": ["kind", "language"]},
 }
@@ -35,3 +40,15 @@ def is_greeting(text):
     # Match the whole greeting so an appended request cannot enter chat mode.
     return not SENSITIVE.search(phrase) and bool(re.fullmatch(
         r"(?:[^\W\d_]+|[\u0900-\u097f]+) (?:कैसी हो|कैसे हो|कैसी हैं|कैसे हैं|kaisi ho|kaise ho|how are you)", phrase))
+
+
+def generic_ride_language(text):
+    """Only complete, destination-free requests can use a recorded question."""
+    phrase = normalize(text)
+    if re.fullmatch(r"(?:(?:संगी|सांगी) )?(?:(?:uber|उबर|ऊबर) )?(?:एक )?(?:राइड|राईड|ride|ऑटो) "
+                    r"(?:बुक|book) (?:कर दोगे|कर दो|कर दीजिए|करना है|करनी है|करोगे)", phrase):
+        return "hi"
+    if re.fullmatch(r"(?:please |can you |could you |please can you )?book (?:me )?"
+                    r"(?:a ride|an uber|an auto|an uber ride)(?: please| for me)?", phrase):
+        return "en"
+    return None

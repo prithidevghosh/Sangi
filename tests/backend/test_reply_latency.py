@@ -47,6 +47,25 @@ class ReplyLatencyTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(is_greeting("संगीत कैसी हो?"))
         self.assertFalse(is_greeting("संगी कैसी हो? मेरी राइड बुक करो।"))
 
+    async def test_exact_missing_destination_request_works_if_provider_skips_routing(self):
+        await self.stream({"inputTranscription": {"text": "Uber एक राइड बुक कर दोगे?"}},
+                          {"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "AAA="}}]}})
+        self.assertTrue(self.frames())
+        self.assertNotEqual(self.frames()[0]["data"], "AAA=")
+        self.assertFalse(self.session.ride.armed)
+        self.assertFalse(self.session.audio_buffer)
+        from backend.reply_mode import generic_ride_language
+        self.assertIsNone(generic_ride_language("Can you book an Uber to Mumbai airport?"))
+        self.assertIsNone(generic_ride_language("Do not book an Uber"))
+        self.assertIsNone(generic_ride_language("क्या मेरी राइड बुक हो गई?"))
+
+    async def test_city_question_cannot_replace_a_paid_review(self):
+        self.session.ride.ask("review")
+        self.session.ride.reply = "Airport"
+        await self.session.begin_reply({"kind": "ask_city", "language": "en"})
+        self.assertFalse(self.frames())
+        self.assertFalse(self.session.ride.armed)
+
     async def test_cached_question_plays_once_and_never_authorizes_booking(self):
         self.session.ride.reply = "राइड बुक कर दोगे?"
         self.assertTrue((await self.session.begin_reply({"kind": "ask_destination", "language": "hi-IN"}))["ok"])

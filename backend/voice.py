@@ -13,7 +13,7 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 from .information import current_date, current_weather
 from .rides import Ride, error
-from .reply_mode import BEGIN_REPLY, SENSITIVE, is_greeting
+from .reply_mode import BEGIN_REPLY, QUESTIONS, SENSITIVE, generic_ride_language, is_greeting
 from .speech_guard import Evidence, inspect_speech
 from .youtube import YOUTUBE_DECLARATION, youtube
 from .message_safety import MESSAGE_TOOL, assess_spoken_message
@@ -141,28 +141,33 @@ class VoiceSession:
 
     async def begin_reply(self, args):
         heard = self.ride.reply.strip()
-        if not self.idle_for_chat():
-            return {"ok": True, "instruction": "Speak from the latest verified result, or ask for clarification. No further routing call is needed."}
-        if not heard:
-            return error("Wait for the person to speak.")
         kind = args.get("kind")
+        pickup_step = (kind == "ask_pickup" and self.ride.state == "need_pickup"
+                       and not self.ride.pickup_question.get("question_to_ask") and not self.pending)
+        if not self.idle_for_chat() and not pickup_step:
+            return {"ok": True, "instruction": "Speak from the latest verified result, or ask for clarification. No further routing call is needed."}
+        if not heard and not pickup_step:
+            return error("Wait for the person to speak.")
         if kind == "chat" and not SENSITIVE.search(heard):
             self.chat_stream = True
             return {"ok": True, "instruction": "Answer the ordinary conversation now, in their language."}
-        if kind == "ask_destination":
+        if isinstance(kind, str) and kind in QUESTIONS:
+            filename, english, hindi = QUESTIONS[kind]
             lang = str(args.get("language", "")).lower().split("-")[0]
             if lang in {"en", "hi"}:
                 # This fixed question can never assert a price, charge or booking.
                 self.local_question = True
                 self.chat_stream = False
                 self.ride.reply = ""
-                pcm = gzip.decompress(Path(__file__).with_name("destination_" + lang + ".pcm.gz").read_bytes())
+                pcm = gzip.decompress(Path(__file__).with_name(filename + "_" + lang + ".pcm.gz").read_bytes())
                 await self.play(pcm)
-                await self.trace("transcript", speaker="sangi", text="आपको कहाँ जाना है?" if lang == "hi" else "Where would you like to go?")
-                await self.trace("reply_timing", path="destination_question", elapsedMs=self.input_elapsed())
+                await self.trace("transcript", speaker="sangi", text=hindi if lang == "hi" else english)
+                await self.trace("reply_timing", path=kind, elapsedMs=self.input_elapsed())
                 await self.trace("turn_complete", state=self.ride.state)
-                return {"ok": True, "instruction": "The device has asked where to go. Wait silently for the answer."}
-            return {"ok": True, "instruction": "Ask where the rider wants to go now in the language they spoke."}
+                if pickup_step:
+                    self.ride.armed = True  # A pickup address is a non-payment choice.
+                return {"ok": True, "instruction": "The device played the question. Wait silently for the person's answer."}
+            return {"ok": True, "instruction": "Ask this question in the language the person spoke: " + english}
         return error("Use the appropriate tool or answer from verified evidence.")
 
     def input_elapsed(self):
@@ -478,6 +483,10 @@ class VoiceSession:
             elif self.idle_for_chat() and is_greeting(self.ride.reply):
                 self.chat_stream = True
 
+            if content.get("modelTurn") and self.idle_for_chat() and not self.local_question:
+                lang = generic_ride_language(self.ride.reply)
+                if lang:
+                    await self.begin_reply({"kind": "ask_destination", "language": lang})
             self.output_words += content.get("outputTranscription", {}).get("text", "")
             for part in content.get("modelTurn", {}).get("parts", []):
                 blob = part.get("inlineData", {})
