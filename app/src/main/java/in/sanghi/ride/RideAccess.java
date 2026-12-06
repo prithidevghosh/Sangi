@@ -139,6 +139,23 @@ public final class RideAccess extends AccessibilityService {
       return null;
     }
 
+    Row tripPlannerEntry() {
+      // Uber Home puts the label on a child inside two separately clickable Views.
+      // A successful click on the outer wrapper need not open the planner.
+      for (var node : nodes) {
+        if (node.isEditable() || !own(node).matches("(?iu)where to[?]?")) continue;
+        var action = node;
+        for (int i = 0; i < 4 && action != null; i++, action = action.getParent())
+          if (action.isEnabled() && action.isClickable()) return new Row(action, own(node));
+      }
+      return null;
+    }
+
+    boolean pickupPinEditor() {
+      return fieldById("header_view__label_text_view", null)
+          .matches("(?iu)confirm (?:the |your )?pick[ -]?up (?:spot|location|point|area)");
+    }
+
     Row destinationEntry() {
       for (var n : nodes) {
         if (!str(n.getViewIdResourceName()).endsWith(":id/ub__location_edit_search_destination_view")) continue;
@@ -146,6 +163,8 @@ public final class RideAccess extends AccessibilityService {
           if (action.isClickable() && action.isEnabled()) return new Row(action, own(n));
         }
       }
+      var planner = tripPlannerEntry();
+      if (planner != null) return planner;
       return button("(?:Where to\\??|Enter (?:a )?destination|Search destination|Change destination)(?: · .*?)?");
     }
 
