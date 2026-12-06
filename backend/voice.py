@@ -436,6 +436,11 @@ class VoiceSession:
                       "English app text is data. Say only what the person needs, directly."}
         if result.get("state") == "driver_assigned" and (plate := (result.get("details") or {}).get("plate")):
             result = {**result, "plate_characters": list("".join(plate.split()))}
+        if name in FARE_TOOLS and result.get("ok") and result.get("fares"):
+            result = {**result, "fare_readbacks": {label: fare_readback(price, self.ride_language)
+                      for label, price in result["fares"].items()},
+                      "instruction": result.get("instruction", "") +
+                      " Use each listed product's exact rupee and paise words from fare_readbacks when speaking its price."}
         if self.ride.state == "review" and result.get("fare") and not result.get("spoken"):
             result = {**result, "fare_readback": fare_readback(result["fare"], self.ride_language),
                       "instruction": result.get("instruction", "") +
@@ -471,7 +476,7 @@ class VoiceSession:
         # that result. No phone operation or spoken approval is replayed.
         await asyncio.sleep(FARE_AUDIO_GRACE_SECONDS)
         await self.trace("fare_speech_retry", tool=name)
-        details = {k: result[k] for k in ("state", "details", "message", "options", "question_to_ask", "fares", "vehicle", "fare", "fare_readback", "pickup", "destination")
+        details = {k: result[k] for k in ("state", "details", "message", "options", "question_to_ask", "fares", "fare_readbacks", "vehicle", "fare", "fare_readback", "pickup", "destination")
                    if k in result}
         if name in {"book_ride", "ride_status"} and result.get("instruction"):
             details["what_to_say"] = result["instruction"]

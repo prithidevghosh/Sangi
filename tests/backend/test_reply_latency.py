@@ -258,3 +258,16 @@ class ReplyLatencyTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fare_readback("₹1,384.04", "xx")["paise_digits"], ["0", "4"])
         self.assertEqual(fare_readback("₹384", "en")["paise"], 0)
         session.clear_fare_speech()
+
+    async def test_fare_list_supplies_each_price_in_words_without_another_model_call(self):
+        session = self.session
+        session.ride_language = "hi"
+        session.ride.state = "choose_vehicle"
+        fares = {"Auto": "₹384.48", "UberXL": "₹563.12"}
+        await session.respond("menu", "list_ride_fares", {"ok": True, "state": "choose_vehicle", "fares": fares})
+        session.google.send.assert_awaited_once()
+        menu = json.loads(session.google.send.await_args.args[0])["toolResponse"]["functionResponses"][0]["response"]
+        self.assertEqual(menu["fare_readbacks"]["Auto"]["paise_words"], "अड़तालीस")
+        self.assertEqual(menu["fare_readbacks"]["UberXL"]["paise_words"], "बारह")
+        self.assertEqual(session.routine_version, session.evidence.version)
+        session.clear_fare_speech()
