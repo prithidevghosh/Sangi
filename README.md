@@ -1,12 +1,14 @@
 # Sangi
 
-Sangi helps an older adult book an Uber by speaking to their Android phone. A rider can say **“मुझे मंदिर जाना है”**, clarify which temple they mean, hear Uber’s actual pickup and fare, and decide whether to book. The rider supplies an address or landmark in conversation. Sangi reads the matches visible in Uber.
+Tap the microphone and speak to Sangi in the language you use at home. Gemini Live handles everyday conversation, can tell you today’s date, and checks the current weather for a city you name. When you ask for an Uber, Sangi uses the phone to find the destination and reads the fare before you decide whether to book.
 
-<img src="docs/media/sanghi-home.png" width="250" alt="Sangi’s Android home screen with its illustrated ride ticket and Talk to Sangi button">
+<img src="app/src/main/res/drawable-nodpi/sangi_radio.jpg" width="250" alt="The parakeet and radio illustration from Sangi’s home screen">
 
-## Try a ride
+## Try Sangi
 
-Open **Sangi → Talk to Sangi**. On first use, allow microphone access and enable **Sangi ride assistance** in Android Accessibility. Uber must already be signed in, with location, pickup and payment available. Use Uber’s English interface for this prototype. Gemini Live handles the spoken conversation, including mixed-language requests.
+Open **Sangi → Talk to Sangi** and allow microphone access. Try “What day is it?” or “Kolkata mein mausam kaisa hai?” The backend uses India time by default and asks Open-Meteo for current weather. [Open-Meteo weather data](https://open-meteo.com/)
+
+For rides, enable **Sangi ride assistance** under **Settings**. Uber must be signed in with pickup and payment available. Use Uber’s English interface for this prototype. A bike request selects an available Bike or Moto offer. You can decline the fare to end the trial.
 
 | What the rider says or sees | What Sangi does |
 |---|---|
