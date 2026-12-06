@@ -361,6 +361,7 @@ class Ride:
             return False
         # Treat a named imperative as approval only for the vehicle just reviewed.
         # Match the entire utterance so a question, negation or correction cannot pay.
+        heard = re.sub(r"^(?:haan|han|हाँ|हां|yes) ", "", heard)
         match = re.fullmatch(r"(?:please )?book (?:the |an? )?(.+?)(?: please)?", heard)
         if not match:
             match = re.fullmatch(r"(?:अरे )?(?:बुक (?:कीजिए|कर दो)) (.+?)(?: भाई)?", heard)

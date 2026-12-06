@@ -239,3 +239,22 @@ class ReplyLatencyTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.frames()), 1)
         self.assertEqual(session.inspect_speech.await_args.args[-1]["booking_status"], "driver_assigned")
         self.assertFalse(session.ride.armed)
+
+    async def test_exact_hindi_paise_survive_an_interrupted_auto_review(self):
+        from backend.fare_words import fare_readback
+        session = self.session
+        session.ride_language = "hi-IN"
+        session.ride.ask("review")
+        session.ride.quote = {"vehicle": "Auto", "fare": "₹384.48"}
+        self.assertTrue(session.ride.approves_payment("book_ride", "haan auto book kar do"))
+        self.assertFalse(session.ride.approves_payment("book_ride", "haan auto book kar do kya"))
+        for ok in (True, False):
+            await session.respond("retry", "book_ride", {"ok": ok, "state": "review", "fare": "₹384.48"})
+            data = json.loads(session.google.send.await_args.args[0])["toolResponse"]["functionResponses"][0]["response"]
+            self.assertEqual(data["fare_readback"]["rupees_words"], "तीन सौ चौरासी")
+            self.assertEqual(data["fare_readback"]["paise_words"], "अड़तालीस")
+            self.assertFalse(session.ride.armed)
+        self.assertEqual(fare_readback("₹384.4", "hi")["paise"], 40)
+        self.assertEqual(fare_readback("₹1,384.04", "xx")["paise_digits"], ["0", "4"])
+        self.assertEqual(fare_readback("₹384", "en")["paise"], 0)
+        session.clear_fare_speech()
