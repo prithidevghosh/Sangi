@@ -1,6 +1,8 @@
 """YouTube tools accept a search phrase or a playback command; Android supplies receipts."""
 import unicodedata
 
+from .youtube_routines import ROUTINE_ACTIONS
+
 
 ACTIONS = ("play", "search", "choose", "pause", "resume", "next", "previous", "status")
 YOUTUBE_DECLARATION = {
@@ -10,9 +12,15 @@ YOUTUBE_DECLARATION = {
                    "For a request to play a song, artist or genre (including laga do), use play directly. "
                    "Use search only when asked for choices or results. "
                    "Use choose with its one-based number for a row from the most recent search. "
+                   "For a personal YouTube phrase use play_routine. When asked to teach a phrase, use teach_routine "
+                   "for today's upload from the visible video's channel; set shared only if the user shared a channel. "
+                   "Use forget_routine only on explicit request. After offer_latest, wait for a fresh affirmative reply "
+                   "before accept_latest. Keep personal phrases exactly as taught, including their script. "
                    "Ask which song or topic if missing. Report only the returned observation.",
     "parameters": {"type": "OBJECT", "properties": {
-        "action": {"type": "STRING", "enum": list(ACTIONS)},
+        "action": {"type": "STRING", "enum": [*ACTIONS, *ROUTINE_ACTIONS]},
+        "phrase": {"type": "STRING", "description": "User’s personal phrase, for teach/play/forget/accept_latest."},
+        "shared": {"type": "BOOLEAN", "description": "True only to teach from a channel link explicitly shared into Sangi."},
         "number": {"type": "INTEGER", "description": "One-based result number, only for choose."},
         "query": {"type": "STRING", "description": "Song, artist, video name or topic for search/play."},
         "reply_language": {"type": "STRING", "description": "ISO code for the language the user spoke. A song's language does not determine the reply language."},

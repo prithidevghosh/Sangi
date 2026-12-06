@@ -41,6 +41,39 @@ final class YoutubePlayback {
       reply.send(failure("accessibility"));
       return;
     }
+    if (action.equals("routine_source")) {
+      String source = "";
+      if (args.optBoolean("shared")) {
+        source = service.getSharedPreferences(TeachChannel.PREFS, 0).getString("source", "");
+      } else {
+        var active = root();
+        if (active != null) {
+          var view = new View(active);
+          if (!view.playerTitle().isEmpty() && !view.advertising()) source = view.playerHandle();
+        }
+      }
+      reply.send(source.isEmpty() ? failure("unverified")
+          : RideFlow.json("ok", true, "state", "channel_observed", "source", source));
+      return;
+    }
+    if (action.equals("open_upload")) {
+      String videoId = args.optString("videoId"), title = args.optString("title");
+      if (!videoId.matches("[A-Za-z0-9_-]{11}") || title.isBlank() || title.length() > 300) {
+        reply.send(failure("unverified")); return;
+      }
+      var watch = new Uri.Builder().scheme("https").authority("www.youtube.com").path("/watch")
+          .appendQueryParameter("v", videoId).build();
+      try {
+        service.startActivity(new Intent(Intent.ACTION_VIEW, watch).setPackage(PACKAGE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+      } catch (ActivityNotFoundException | SecurityException unavailable) {
+        reply.send(failure("unavailable")); return;
+      }
+      var request = new Request(generation, action, "", reply);
+      request.chosen = title;
+      request.operated = true;
+      request.run(); return;
+    }
     if (search) {
       if (query.isEmpty() || query.length() > 200) {
         reply.send(failure("unverified"));
@@ -204,6 +237,22 @@ final class YoutubePlayback {
       }
       return rows;
     }
+    String playerHandle() {
+      for (var node : nodes) {
+        String value = label(node).trim();
+        if (!value.matches("@[\\p{L}\\p{M}\\p{N}_.·-]{1,100}")) continue;
+        if (id(node).equals("player_channel_handle") || within(node, "channel_navigation_container")) return value;
+        // In the virtual watch header the handle is a child of its own channel button.
+        var channel = node.getParent();
+        var header = channel == null ? null : channel.getParent();
+        var watch = header == null ? null : header.getParent();
+        if (channel != null && channel.isClickable() && channel.getChildCount() == 1
+            && header != null && "android.widget.Button".contentEquals(header.getClassName())
+            && watch != null && id(watch).equals("watch_list") && within(watch, "video_metadata_layout")
+            && header.equals(watch.getChild(0))) return value;
+      }
+      return "";
+    }
     String playerTitle() {
       for (var n : nodes) {
         if (id(n).matches("player_video_title|player_video_title_view|player_title|watch_title|miniplayer_title|current_video_title")) {
@@ -346,9 +395,9 @@ final class YoutubePlayback {
           String title = view == null || view.advertising() ? "" : view.playerTitle();
           boolean verifiedTitle = !title.isEmpty() && title.equals(observedTitle)
               && (chosen.isEmpty() || normalized(chosen).equals(normalized(title)));
-          boolean openResult = action.equals("status") || (action.equals("play") || action.equals("choose")) && operated
+          boolean openResult = action.equals("status") || (action.equals("play") || action.equals("choose") || action.equals("open_upload")) && operated
               || (action.equals("next") || action.equals("previous")) && operated && !title.equals(before);
-          if (verifiedTitle && openResult) reply.send(RideFlow.json("ok", true, "state", "video_opened", "title", title));
+          if (verifiedTitle && openResult) receipt("video_opened", title);
           else reply.send(RideFlow.json("ok", false, "state", "youtube_unverified",
               "reason", "unverified", "waitingFor", waitingFor));
           return;
@@ -425,7 +474,7 @@ final class YoutubePlayback {
       }
       if ((action.equals("next") || action.equals("previous")) && before.equals(title)) return false;
       if (paused && (action.equals("pause") || action.equals("status"))) return receipt("paused", title);
-      if (paused && !resumedSelection && (action.equals("play") || action.equals("choose") || continuePlayback)) {
+      if (paused && !resumedSelection && (action.equals("play") || action.equals("choose") || action.equals("open_upload") || continuePlayback)) {
         // Some devices open a selected result paused. Start the observed selection once.
         resumedSelection = click(play);
         return false;
@@ -442,7 +491,13 @@ final class YoutubePlayback {
       return false;
     }
     boolean receipt(String state, String title) {
-      reply.send(RideFlow.json("ok", true, "state", state, "title", title));
+      if (action.equals("open_upload")) {
+        var active = root();
+        var view = active == null ? null : new View(active);
+        String handle = view == null || !title.equals(view.playerTitle()) ? "" : view.playerHandle();
+        if (handle.isEmpty()) { reply.send(failure("unverified")); return true; }
+        reply.send(RideFlow.json("ok", true, "state", state, "title", title, "source", handle));
+      } else reply.send(RideFlow.json("ok", true, "state", state, "title", title));
       return true;
     }
   }

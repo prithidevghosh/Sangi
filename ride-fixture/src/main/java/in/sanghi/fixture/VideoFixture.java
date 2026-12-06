@@ -22,6 +22,11 @@ public final class VideoFixture extends Activity {
 
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
+    var uri = getIntent().getData();
+    if (uri != null && "/watch".equals(uri.getPath())) {
+      if (!"dQw4w9WgXcQ".equals(uri.getQueryParameter("v"))) { finish(); return; }
+      query = "Taught channel"; open(1); return;
+    }
     query = getIntent().getStringExtra(SearchManager.QUERY);
     if (query == null && getIntent().getData() != null) query = getIntent().getData().getQueryParameter("search_query");
     if (query == null) { finish(); return; }
@@ -117,6 +122,7 @@ public final class VideoFixture extends Activity {
     String title = compact ? (index == 0 ? "Morning - Raag" : "Evening - Raag")
         : query + (index == 0 ? " – first performance" : " – second performance");
     text(compact ? R.id.player_video_title_view : R.id.player_video_title, title);
+    text(R.id.player_channel_handle, "@FixtureChannel");
     position = text(compact ? R.id.time_bar_current_time : R.id.player_current_time, "0:" + (seconds < 10 ? "0" : "") + seconds);
     button(R.id.player_play_pause, paused ? "Play" : "Pause", () -> { paused = !paused; player(); });
     button(R.id.player_next_button, "Next video", () -> open(1));

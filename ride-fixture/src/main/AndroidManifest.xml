@@ -1,3 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:label="Sangi test ride"><activity android:name=".Fixture" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity><activity android:name=".VideoFixture" android:exported="true">
+  <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/>
+    <data android:scheme="https" android:host="www.youtube.com" android:path="/watch"/></intent-filter>
   <intent-filter><action android:name="android.intent.action.SEARCH"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
 </activity><activity android:name=".FocusInterruption" android:exported="true"/></application></manifest>
