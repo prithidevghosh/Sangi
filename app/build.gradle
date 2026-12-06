@@ -13,6 +13,7 @@ android {
     buildTypes {
         debug {
             buildConfigField 'String', 'RIDE_PACKAGE', '"com.ubercab"'
+            buildConfigField 'String', 'YOUTUBE_PACKAGE', '"com.google.android.youtube"'
         }
         release { initWith debug; debuggable false; signingConfig null }
         qa {

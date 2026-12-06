@@ -15,7 +15,7 @@ public final class RideAccess extends AccessibilityService {
 
   protected void onServiceConnected() {
     var info = getServiceInfo();
-    info.packageNames = new String[] {BuildConfig.RIDE_PACKAGE};
+    info.packageNames = new String[] {BuildConfig.RIDE_PACKAGE, BuildConfig.YOUTUBE_PACKAGE};
     setServiceInfo(info);
     current = this;
   }

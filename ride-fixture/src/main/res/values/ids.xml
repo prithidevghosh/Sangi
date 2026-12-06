@@ -10,4 +10,11 @@
   <item type="id" name="ub__location_refinement_sheet_selection_section_list_item_view"/>
   <item type="id" name="title_text"/>
   <item type="id" name="confirm_button"/>
+  <item type="id" name="video_search_query"/>
+  <item type="id" name="video_title"/>
+  <item type="id" name="player_video_title"/>
+  <item type="id" name="player_current_time"/>
+  <item type="id" name="player_play_pause"/>
+  <item type="id" name="player_next_button"/>
+  <item type="id" name="player_previous_button"/>
 </resources>

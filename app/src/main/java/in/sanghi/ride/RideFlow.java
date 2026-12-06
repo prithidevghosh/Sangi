@@ -29,6 +29,7 @@ final class RideFlow {
   }
 
   final Context ctx;
+  final YoutubePlayback youtube = new YoutubePlayback();
   final Handler loop = new Handler(Looper.getMainLooper());
   final SharedPreferences prefs;
   volatile Stage stage;
@@ -62,6 +63,7 @@ final class RideFlow {
   }
 
   void pause() {
+    youtube.cancel();
     generation++;
     cancelLocation();
     if (prefs.getBoolean("pending", false)) stage = Stage.UNCERTAIN;
@@ -181,6 +183,7 @@ final class RideFlow {
       return;
     }
     switch (action) {
+      case "youtube" -> youtube.execute(args, cb);
       case "check_recent_call" -> cb.send(CallProtection.assessDescription(ctx, args.optString("reported_request")));
       case "prepare_new_ride" -> prepareNewRide(args.optBoolean("riderReportsNoRide"), cb);
       case "search", "resume_destination", "search_pickup" -> search(action, args.optString("address"), args.optBoolean("forcePickup"), args.optBoolean("editDestination"), cb);

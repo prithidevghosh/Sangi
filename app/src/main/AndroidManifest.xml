@@ -6,7 +6,7 @@
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
-  <queries><package android:name="com.ubercab"/><package android:name="in.sanghi.fixture"/></queries>
+  <queries><package android:name="com.google.android.youtube"/><package android:name="com.ubercab"/><package android:name="in.sanghi.fixture"/></queries>
   <application android:label="Sangi" android:icon="@drawable/mark" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@style/Sanghi">
     <activity android:name="in.sanghi.ride.CallCheckActivity" android:exported="false" android:theme="@style/Sanghi"/>
     <service android:name="in.sanghi.ride.SangiCallScreeningService" android:exported="true"

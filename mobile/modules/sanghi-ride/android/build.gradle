@@ -14,6 +14,7 @@ android {
         versionCode 1
         minSdk 28
         buildConfigField 'String', 'RIDE_PACKAGE', '"com.ubercab"'
+        buildConfigField 'String', 'YOUTUBE_PACKAGE', '"com.google.android.youtube"'
     }
     buildTypes {
         rideQa {
@@ -23,6 +24,7 @@ android {
             buildConfigField 'String', 'DEVICE_CREDENTIAL', '"fixture-only"'
             buildConfigField 'String', 'API_CERT', '""'
             buildConfigField 'String', 'RIDE_PACKAGE', '"in.sanghi.fixture"'
+            buildConfigField 'String', 'YOUTUBE_PACKAGE', '"in.sanghi.fixture"'
         }
     }
     sourceSets.main {
