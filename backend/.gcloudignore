@@ -11,3 +11,8 @@
 !requested_*.pcm.gz
 !assigned_*.pcm.gz
 !youtube_*.pcm.gz
+
+!dashboard/
+!dashboard/**
+dashboard/node_modules/
+dashboard/dist/

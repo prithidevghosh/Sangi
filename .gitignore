@@ -21,3 +21,5 @@ __pycache__/
 .expo/
 /mobile/android/
 /mobile/dist/
+
+/backend/dashboard/dist/
