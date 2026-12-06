@@ -44,9 +44,9 @@ export default function SettingsScreen({onBack, ride, api}) {
   }
 
   function confirmReview() {
-    Alert.alert('Have you checked Uber?', 'Check the previous ride in Uber before allowing a new request.', [
-      {text: 'Keep previous booking', style: 'cancel'},
-      {text: 'I checked Uber', onPress: async () => {
+    Alert.alert('Forget the saved attempt?', 'This clears Sangi’s record. Any ride in Uber stays as it is.', [
+      {text: 'Keep record', style: 'cancel'},
+      {text: 'Clear saved attempt', onPress: async () => {
         setChecking(true);
         try {
           await api.clearBookingCheckpoint(review.operation);
@@ -106,10 +106,10 @@ export default function SettingsScreen({onBack, ride, api}) {
             ? <Text style={styles.copy}>End the conversation to review your last booking.</Text>
             : <>
               <Text accessibilityLiveRegion="polite" style={styles.copy}>{review?.error ||
-                (review?.pending ? 'A ride request is still unresolved. Check its status in Uber.'
-                : review?.cleared ? 'You can request a new ride.'
-                : review ? 'No unresolved booking.' : 'Check an earlier request if you’re unsure whether it went through.')}</Text>
-              <LinkButton label={checking ? 'Checking…' : review?.pending ? 'Review after checking Uber' : 'Check booking status'}
+                (review?.pending ? 'Sangi saved an earlier booking attempt. You can ask for a new ride by voice.'
+                : review?.cleared ? 'Saved attempt cleared.'
+                : review ? 'No saved booking attempt.' : 'Check an earlier request if you’re unsure whether it went through.')}</Text>
+              <LinkButton label={checking ? 'Checking…' : review?.pending ? 'Review saved attempt' : 'Check saved attempt'}
                 disabled={checking} onPress={review?.pending ? confirmReview : checkBooking} />
             </>}
         </View>
