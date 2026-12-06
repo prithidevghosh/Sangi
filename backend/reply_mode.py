@@ -16,9 +16,9 @@ SENSITIVE = re.compile(
     r"উবার|বুক|ভাড়া|ওটিপি|புக்|ஊபர்|மோசடி|బుక్|మోసం|ಕರೆ|બુક", re.I,
 )
 QUESTIONS = {
-    "ask_destination": ("destination", "Where would you like to go?", "आपको कहाँ जाना है?"),
-    "ask_city": ("clarify_city", "Which city is that in?", "वह किस शहर में है?"),
-    "ask_pickup": ("clarify_pickup", "Where should the driver pick you up?", "गाड़ी आपको कहाँ से ले?"),
+    "ask_destination": "Where would you like to go?",
+    "ask_city": "Which city is that in?",
+    "ask_pickup": "Where should the driver pick you up?",
 }
 BEGIN_REPLY = {
     "name": "begin_reply",

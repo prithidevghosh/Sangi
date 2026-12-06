@@ -54,7 +54,7 @@ ROUTINE_STATES = CHOICE_STATES | {"idle", "pickup_lookup", "need_destination_fro
                                  "resume_destination", "fare_lookup"}
 
 TRACE_FIELDS = {
-    "address", "pickup", "destination", "number", "options", "vehicle", "fare",
+    "address", "pickup", "destination", "number", "options", "vehicle", "fare", "displayOnly", "shared_name_only",
     "riderReportsNoRide", "previous_ride_inactive", "pin", "spoken_options", "destination_clarification", "pickup_options", "saved_destination", "destination_search", "question_to_ask",
     "plannerTaps", "editDestination", "alreadyDisplayed", "waitingFor", "pickupKept", "canListFares", "fare_only", "fares", "products", "pickupRequired", "state", "message", "ok", "noTap", "changedFare",
     "booking_status", "forcePickup", "use_current_pickup", "available", "instruction", "city", "timezone", "country_code", "region",
@@ -87,13 +87,14 @@ class VoiceSession:
         self.media_review_epoch = ""
         self.pending_video_id = None
         self.action_context = False
-        self.chat_stream = self.local_question = self.direct_audio = False
+        self.chat_stream = self.live_question = self.direct_audio = False
         self.receipt_spoken = False
         self.last_input_at = 0.0
         self.input_received = asyncio.Event()
         self.pending = {}
         self.completed = {}
         self.worker = None
+        self.worker_tool = ""
         self.trip_watch = None
         self.speech_complete = asyncio.Event()
         self.fare_speech = None
@@ -188,22 +189,10 @@ class VoiceSession:
             self.chat_stream = True
             return {"ok": True, "instruction": "Answer the ordinary conversation now, in their language."}
         if isinstance(kind, str) and kind in QUESTIONS:
-            filename, english, hindi = QUESTIONS[kind]
-            lang = str(args.get("language", "")).lower().split("-")[0]
-            if lang in {"en", "hi"}:
-                # This fixed question can never assert a price, charge or booking.
-                self.local_question = True
-                self.chat_stream = False
-                self.ride.reply = ""
-                pcm = gzip.decompress(Path(__file__).with_name(filename + "_" + lang + ".pcm.gz").read_bytes())
-                await self.play(pcm)
-                await self.trace("transcript", speaker="sangi", text=hindi if lang == "hi" else english)
-                await self.trace("reply_timing", path=kind, elapsedMs=self.input_elapsed())
-                await self.trace("turn_complete", state=self.ride.state)
-                if pickup_step:
-                    self.ride.armed = True  # A pickup address is a non-payment choice.
-                return {"ok": True, "instruction": "The device played the question. Wait silently for the person's answer."}
-            return {"ok": True, "instruction": "Ask this question in the language the person spoke: " + english}
+            self.live_question = kind
+            self.chat_stream = False
+            return {"ok": True, "instruction": "Ask this one question naturally in the person's current language "
+                      "using the same conversational voice. Then wait for their answer: " + QUESTIONS[kind]}
         return error("Use the appropriate tool or answer from verified evidence.")
 
     def input_elapsed(self):
@@ -553,7 +542,7 @@ class VoiceSession:
     async def read_verified_prefix(self):
         # Only the receive pump releases audio, in order. At turn completion
         # the full audio and transcript are always checked before arming consent.
-        if self.played_prefix or self.safety_turn or self.repairing or self.local_question or self.receipt_spoken:
+        if self.played_prefix or self.safety_turn or self.repairing or self.live_question or self.receipt_spoken:
             return
         if self.prefix_review is not None:
             if self.prefix_review.done() and self.prefix_version == (self.evidence.version, self.ride.ticket):
@@ -673,7 +662,7 @@ class VoiceSession:
             if rider:
                 self.input_received.set()
                 self.last_input_at = time.monotonic()
-                self.chat_stream = self.local_question = self.direct_audio = False
+                self.chat_stream = self.live_question = self.direct_audio = False
                 self.receipt_spoken = False
                 self.last_rider_words = (self.last_rider_words + rider)[-180:]
                 self.safety_turn = False
@@ -685,9 +674,8 @@ class VoiceSession:
             if msg.get("goAway"):
                 await self.trace("provider_go_away", timeLeft=msg["goAway"].get("timeLeft"))
             calls = msg.get("toolCall", {}).get("functionCalls", [])
-            if (self.local_question or self.receipt_spoken) and not rider:
-                # The rider already heard the server-owned question. A model echo
-                # must neither play nor dispatch a subsequent phone operation.
+            if (self.live_question or self.receipt_spoken) and not rider:
+                # A clarification or receipt cannot trigger another action without fresh speech.
                 for fc in calls:
                     await self.respond(fc["id"], fc["name"], error("Wait for the person's next request.", busy=True))
                 calls = []
@@ -697,7 +685,7 @@ class VoiceSession:
             elif self.idle_for_chat() and is_greeting(self.ride.reply):
                 self.chat_stream = True
 
-            if content.get("modelTurn") and self.idle_for_chat() and not self.local_question:
+            if content.get("modelTurn") and self.idle_for_chat() and not self.live_question:
                 lang = generic_ride_language(self.ride.reply)
                 if lang:
                     await self.begin_reply({"kind": "ask_destination", "language": lang})
@@ -708,15 +696,16 @@ class VoiceSession:
                 self.output_words += content.get("outputTranscription", {}).get("text", "")
             for part in content.get("modelTurn", {}).get("parts", []):
                 blob = part.get("inlineData", {})
-                if not blob.get("mimeType", "").startswith("audio/") or self.local_question or self.receipt_spoken or waiting_for_phone:
+                if not blob.get("mimeType", "").startswith("audio/") or self.receipt_spoken or waiting_for_phone:
                     continue
                 self.clear_fare_speech()
-                if routine or self.chat_stream and self.idle_for_chat():
+                question = self.live_question if not self.pending and not self.safety_turn and self.ride.state in ROUTINE_STATES else False
+                if question or routine or self.chat_stream and self.idle_for_chat():
                     await self.phone.send_json({"type": "audio", "data": blob["data"]})
                     if not self.direct_audio:
-                        await self.trace("reply_timing", path="ride_stream" if routine else "chat_stream",
+                        await self.trace("reply_timing", path=("live_" + question) if question else ("ride_stream" if routine else "chat_stream"),
                                          elapsedMs=self.input_elapsed())
-                    if routine and self.ride.state in CHOICE_STATES:
+                    if (routine or question) and self.ride.state in CHOICE_STATES:
                         self.ride.armed = bool(self.ride.ticket)
                     self.direct_audio = True
                 else:
@@ -743,10 +732,18 @@ class VoiceSession:
                     await self.trace("turn_complete", state=self.ride.state)
                     self.ride.reply = ""
                     self.speech_complete.set()
-                    self.direct_audio = self.chat_stream = False
+                    self.direct_audio = self.chat_stream = self.live_question = False
                     self.routine_version = None
                 self.output_words = ""
             cancelled = msg.get("toolCallCancellation", {}).get("ids", [])
+            correction = (self.ride.state == "fare_lookup" and self.worker and not self.worker.done()
+                          and any(fc["id"] not in self.completed and self.ride.correcting_drop(fc["name"], fc.get("args", {}))
+                                  for fc in calls))
+            if correction and self.worker.get_name() not in cancelled:
+                previous = self.worker.get_name()
+                self.completed[previous] = error("The rider corrected the destination. Wait for the new result.", busy=True)
+                await self.respond(previous, self.worker_tool, self.completed[previous])
+                cancelled = [*cancelled, previous]
             for ident in cancelled:
                 self.waiting_calls.pop(ident, None)
             if self.worker and not self.worker.done() and self.worker.get_name() in cancelled:
@@ -755,7 +752,10 @@ class VoiceSession:
                 self.worker.cancel()
                 await asyncio.gather(self.worker, return_exceptions=True)
                 self.worker = None
+                fresh_words = self.ride.reply
                 keep_route = False if was_video else self.ride.interrupt()
+                if correction:
+                    self.ride.reply = fresh_words
                 await self.phone.send_json({"type": "cancel", "keepFareRoute": keep_route,
                                             "keepPickup": self.ride.state == "resume_destination"})
                 while self.waiting_calls:
@@ -813,6 +813,7 @@ class VoiceSession:
                 else:
                     if self.worker and not self.worker.cancelled():
                         self.worker.result()
+                    self.worker_tool = name
                     self.worker = asyncio.create_task(self.call(fc), name=ident)
 
     async def from_phone(self):

@@ -51,7 +51,7 @@ class ReplyLatencyTest(unittest.IsolatedAsyncioTestCase):
         await self.stream({"inputTranscription": {"text": "Uber एक राइड बुक कर दोगे?"}},
                           {"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "AAA="}}]}})
         self.assertTrue(self.frames())
-        self.assertNotEqual(self.frames()[0]["data"], "AAA=")
+        self.assertEqual(self.frames()[0]["data"], "AAA=")
         self.assertFalse(self.session.ride.armed)
         self.assertFalse(self.session.audio_buffer)
         from backend.reply_mode import generic_ride_language
@@ -77,19 +77,18 @@ class ReplyLatencyTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.frames())
         self.assertFalse(self.session.ride.armed)
 
-    async def test_cached_question_plays_once_and_never_authorizes_booking(self):
+    async def test_question_streams_audio_from_the_same_live_session_without_authorizing_booking(self):
         self.session.ride.reply = "राइड बुक कर दोगे?"
         self.assertTrue((await self.session.begin_reply({"kind": "ask_destination", "language": "hi-IN"}))["ok"])
-        count = len(self.frames())
-        self.assertGreater(count, 0)
+        self.assertFalse(self.frames())
         await self.stream({"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "AAA="}}]},
                            "turnComplete": True})
-        self.assertEqual(len(self.frames()), count)
+        self.assertEqual([f["data"] for f in self.frames()], ["AAA="])
         self.session.inspect_speech.assert_not_awaited()
         self.assertFalse(self.session.ride.armed)
         self.assertFalse(self.session.ride.ticket)
         await self.stream({"inputTranscription": {"text": "Airport"}})
-        self.assertFalse(self.session.local_question)
+        self.assertFalse(self.session.live_question)
         self.assertEqual(self.session.ride.reply, "Airport")
 
     async def test_fast_request_receipt_requires_a_successful_correlated_phone_result(self):
@@ -215,7 +214,9 @@ class ReplyLatencyTest(unittest.IsolatedAsyncioTestCase):
         self.session.evidence.tool_result("youtube", {"ok": False, "state": "youtube_unverified"})
         self.session.ride.reply = "एक Uber राइड बुक कर दो"
         await self.session.begin_reply({"kind": "ask_destination", "language": "hi"})
-        self.assertTrue(self.frames())
+        self.assertFalse(self.frames())
+        await self.stream({"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "AAA="}}]}})
+        self.assertEqual(self.frames()[0]["data"], "AAA=")
         self.assertFalse(self.session.chat_stream)
         self.assertFalse(self.session.ride.armed)
         self.session.inspect_speech.assert_not_awaited()
