@@ -1,0 +1,6 @@
+dashboard/node_modules/
+dashboard/dist/
+dashboard/test-results/
+__pycache__/
+.env
+.env.*

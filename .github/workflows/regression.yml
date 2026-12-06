@@ -52,3 +52,27 @@ jobs:
             python tests/emulator_message_safety.py --serial "$(adb -e get-serialno)"
             python tests/emulator_call.py --serial "$(adb -e get-serialno)"
             python tests/emulator_ride.py --serial "$(adb -e get-serialno)"
+
+  family-journal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: python -m pip install -r backend/requirements-pilot.txt
+      - working-directory: backend/dashboard
+        run: npm ci && npm run build
+      - name: Exercise phone sign-in, pairing and household isolation
+        run: |
+          PYTHONPATH=.:tests python -m uvicorn family_preview:app --port 18791 --timeout-keep-alive 90 &
+          SANGI_FAMILY_API=http://127.0.0.1:18791 VITE_FAMILY_TEST_AUTH=1 npm --prefix backend/dashboard run dev -- --port 4187 --strictPort &
+          npx --yes firebase-tools@14 emulators:exec --config tests/family-firebase.json --project demo-sangi --only auth,firestore 'cd backend/dashboard && npx playwright test'

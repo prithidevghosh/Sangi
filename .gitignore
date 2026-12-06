@@ -23,3 +23,5 @@ __pycache__/
 /mobile/dist/
 
 /backend/dashboard/dist/
+
+/backend/dashboard/test-results/

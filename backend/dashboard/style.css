@@ -186,12 +186,7 @@ main {
   gap: 10px;
   color: #485466;
 }
-.sample {
-  font-size: 10px;
-  border: 1px solid #79879a;
-  border-radius: 3px;
-  padding: 2px 6px;
-}
+
 .hero h1 {
   font-size: clamp(56px, 6.5vw, 105px);
   line-height: 0.97;
@@ -685,5 +680,189 @@ dialog input {
       linear-gradient(to bottom, transparent, #000 12%),
       linear-gradient(to right, transparent, #000 25%);
     mask-composite: intersect;
+  }
+}
+.entrance {
+  background: #f7f5eb;
+  min-height: 100svh;
+}
+.account-page {
+  width: 100%;
+  max-width: 1680px;
+  min-height: 100svh;
+  margin: auto;
+  padding: clamp(12px, 2vw, 32px);
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  gap: clamp(12px, 2vw, 32px);
+}
+.account-pane {
+  padding: clamp(16px, 2.5vw, 48px) clamp(18px, 4vw, 72px);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.account-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+.account-top a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  text-decoration: none;
+  border-bottom: 1px solid #99a69e;
+  padding: 5px 0;
+  font-size: 14px;
+}
+.account-body {
+  margin: auto 0;
+  padding: clamp(28px, 7vh, 82px) 0;
+  width: 100%;
+  max-width: 440px;
+}
+.account-body h1 {
+  font-size: clamp(58px, 5.8vw, 96px);
+  line-height: 0.98;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+.account-body p {
+  line-height: 1.6;
+  color: #56635c;
+  margin: 17px 0 32px;
+  max-width: 34ch;
+}
+.account-body label {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 570;
+  margin: 16px 0;
+}
+.account-body input {
+  font-family: var(--sans);
+  font-weight: 400;
+  min-width: 0;
+  width: 100%;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid #a8b6a8;
+  border-radius: 5px;
+  min-height: 48px;
+  padding: 10px 13px;
+  font-size: 16px;
+}
+.account-body .phone-field {
+  display: flex;
+  align-items: center;
+  border: 1px solid #a8b6a8;
+  border-radius: 5px;
+  background: #fbfbf5;
+}
+.phone-field > span {
+  padding: 0 12px;
+  border-right: 1px solid #bfc7ba;
+  font-size: 15px;
+}
+.phone-field input {
+  border: 0;
+}
+.phone-field:focus-within {
+  outline: 2px solid #57745b;
+  outline-offset: 2px;
+}
+.phone-field input:focus-visible {
+  outline: 0;
+}
+.account-body .primary {
+  display: flex;
+  justify-content: space-between;
+  background: #2e5146;
+  color: white;
+  border-radius: 5px;
+  min-height: 49px;
+  padding: 12px 17px;
+  font-weight: 600;
+}
+.account-body .textbtn {
+  margin-top: 8px;
+}
+.account-foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #66756a;
+  font-size: 12px;
+}
+.account-art {
+  position: relative;
+  margin: 0;
+  overflow: hidden;
+  background: #c6d0bc;
+  border-radius: 5px;
+  min-height: 560px;
+}
+.account-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+.account-body p[role="alert"] {
+  color: #8c3f35;
+  margin: 12px 0;
+}
+.account-page .brand {
+  font-size: 50px;
+}
+@media (max-width: 720px) {
+  .account-page {
+    display: grid;
+    grid-template-columns: 1fr;
+    padding: 0;
+    gap: 0;
+    position: relative;
+    min-height: 100svh;
+  }
+  .account-pane {
+    padding: 20px 24px 22px;
+    min-height: 100svh;
+  }
+  .account-top {
+    align-items: center;
+  }
+  .account-page .brand {
+    font-size: 39px;
+  }
+  .account-art {
+    position: absolute;
+    left: 24px;
+    right: 24px;
+    top: 83px;
+    height: clamp(145px, 23vh, 220px);
+    min-height: 0;
+  }
+  .account-art img {
+    object-position: center 62%;
+  }
+  .account-body {
+    margin: calc(clamp(145px, 23vh, 220px) + 40px) 0 auto;
+    max-width: none;
+    padding: 14px 0 34px;
+  }
+  .account-body h1 {
+    font-size: 52px;
+  }
+  .account-body p {
+    margin: 10px 0 20px;
+  }
+  .account-foot {
+    padding-top: 12px;
   }
 }

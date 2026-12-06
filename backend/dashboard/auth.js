@@ -9,7 +9,7 @@ import {
 } from "firebase/auth";
 
 let auth;
-let local = false;
+
 export async function connect(listener) {
   const response = await fetch("/v1/family/config");
   if (!response.ok)
@@ -20,10 +20,10 @@ export async function connect(listener) {
   auth = getAuth(initializeApp(config));
   if (
     import.meta.env.DEV &&
+    import.meta.env.VITE_FAMILY_TEST_AUTH === "1" &&
     config.localEmulator &&
     location.hostname === "127.0.0.1"
   ) {
-    local = true;
     connectAuthEmulator(auth, "http://127.0.0.1:19199", {
       disableWarnings: true,
     });
@@ -35,18 +35,6 @@ export async function send(phone) {
   verifier?.clear();
   verifier = new RecaptchaVerifier(auth, "captcha", { size: "invisible" });
   return signInWithPhoneNumber(auth, phone, verifier);
-}
-export async function localCode(phone) {
-  if (!local) return "";
-  const r = await fetch(
-    "http://127.0.0.1:19199/emulator/v1/projects/demo-sangi/verificationCodes",
-  );
-  if (!r.ok) return "";
-  const { verificationCodes = [] } = await r.json();
-  return (
-    verificationCodes.filter((row) => row.phoneNumber === phone).at(-1)?.code ||
-    ""
-  );
 }
 export const logout = () => signOut(auth);
 export async function api(path, method = "GET", data) {

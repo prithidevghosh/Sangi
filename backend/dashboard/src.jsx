@@ -3,7 +3,6 @@ import { createRoot } from "react-dom/client";
 import {
   Users,
   Plus,
-  ArrowUpRight,
   ArrowRight,
   CalendarDays,
   Headphones,
@@ -27,7 +26,7 @@ const base = import.meta.env.BASE_URL;
 const kinds = {
   voice: [AudioLines, "Voice conversation", "Conversation"],
   youtube: [Headphones, "Used YouTube with Sangi", "Music & video"],
-  ride: [CarFront, "Opened Uber with Sangi", "Travel"],
+  ride: [CarFront, "Checked Uber fares", "Travel"],
   message: [ShieldCheck, "Checked a shared message", "Message safety"],
   call: [PhoneCall, "Screened an incoming call", "Call safety"],
 };
@@ -45,27 +44,6 @@ function bounds(day) {
     start = +d / 1000;
   d.setDate(d.getDate() + 1);
   return [start, +d / 1000];
-}
-function sample(day) {
-  const members = [
-    { id: "a", name: "Meera", relationship: "Mother", status: "connected" },
-    { id: "b", name: "Arun", relationship: "Father", status: "connected" },
-  ];
-  const events =
-    day === dayKey()
-      ? [
-          ["a", "youtube", 10, 42],
-          ["b", "ride", 9, 15],
-          ["a", "message", 8, 50],
-          ["b", "voice", 8, 12],
-        ].map(([member, kind, h, m]) => ({
-          member,
-          kind,
-          at:
-            +new Date(day + "T" + String(h).padStart(2, "0") + ":" + m) / 1000,
-        }))
-      : [];
-  return { profile: { name: "Ananya", role: "Daughter" }, members, events };
 }
 const time = (at) =>
   new Date(at * 1000).toLocaleTimeString("en-IN", {
@@ -135,8 +113,7 @@ function App() {
   const [page, setPage] = useState("Overview"),
     [day, setDay] = useState(dayKey()),
     [filter, setFilter] = useState("all"),
-    [modal, setModal] = useState(""),
-    [testCode, setTestCode] = useState("");
+    [modal, setModal] = useState("");
   const [user, setUser] = useState(null),
     [data, setData] = useState(empty),
     [configured, setConfigured] = useState(false),
@@ -149,6 +126,18 @@ function App() {
     [tick, refreshJournal] = useState(0),
     [loaded, setLoaded] = useState(false);
   const sdk = useRef(null);
+  const registration = useRef(null);
+  const [signup, setSignup] = useState(location.hash === "#sign-up");
+  useEffect(() => {
+    const onRoute = () => {
+      setSignup(location.hash === "#sign-up");
+      setChallenge(null);
+      setError("");
+      registration.current = null;
+    };
+    window.addEventListener("hashchange", onRoute);
+    return () => window.removeEventListener("hashchange", onRoute);
+  }, []);
   useEffect(() => {
     import("./auth.js")
       .then(async (mod) => {
@@ -166,7 +155,9 @@ function App() {
         setConfigured(true);
       })
       .catch(() =>
-        setAuthError("Phone sign-in is unavailable on this preview server."),
+        setAuthError(
+          "Phone sign-in is temporarily unavailable. Please try again later.",
+        ),
       );
   }, []);
   useEffect(() => {
@@ -174,13 +165,20 @@ function App() {
     let active = true;
     const refresh = async () => {
       try {
+        const pending = registration.current;
+        if (pending && user.phoneNumber === pending.phone) {
+          await sdk.current.api("/profile", "POST", {
+            name: pending.name,
+            role: pending.role,
+          });
+          registration.current = null;
+        }
         const [a, b] = bounds(day);
         const result = await sdk.current.api("?start=" + a + "&end=" + b);
         if (active) {
           setData(result);
           setLoaded(true);
           setLoadError("");
-          if (!result.profile) setModal("profile");
         }
       } catch (e) {
         if (active) setLoadError(e.message);
@@ -193,9 +191,7 @@ function App() {
       clearInterval(timer);
     };
   }, [user, day, tick]);
-  const demo = !user,
-    model = demo ? sample(day) : data;
-  const { profile, members, events } = model;
+  const { profile, members, events } = data;
   const visible = events.filter((e) => filter === "all" || e.member === filter),
     current = members.find((m) => m.id === selected);
   const open = (s) => {
@@ -206,7 +202,13 @@ function App() {
       setPage(s);
       setFilter("all");
     };
-  const add = () => open(demo ? "signin" : "add");
+  const signOut = async () => {
+    await sdk.current.logout();
+    history.replaceState(null, "", location.pathname + location.search);
+    setSignup(false);
+    registration.current = null;
+  };
+  const add = () => open("add");
   const submit = (fn) => async (e) => {
     e.preventDefault();
     if (busy) return;
@@ -241,6 +243,215 @@ function App() {
     d.setDate(d.getDate() + offset);
     setDate(dayKey(d));
   };
+  const profileForm = (
+    <form
+      onSubmit={submit(async (v) => {
+        const saved = await sdk.current.api(
+          "/profile",
+          profile ? "PUT" : "POST",
+          v,
+        );
+        setData({ ...data, profile: profile ? v : saved });
+        setModal("");
+        refreshJournal((t) => t + 1);
+      })}
+    >
+      <label>
+        Your name
+        <input
+          name="name"
+          defaultValue={profile?.name}
+          maxLength="60"
+          required
+        />
+      </label>
+      <label>
+        Your family role
+        <input
+          name="role"
+          defaultValue={profile?.role}
+          placeholder="Daughter, son, caregiver…"
+          maxLength="60"
+          required
+        />
+      </label>
+      <button className="primary" disabled={busy}>
+        {profile ? "Save profile" : "Sign up"}
+      </button>
+    </form>
+  );
+  if (!user || !profile) {
+    const creating = user ? loaded : signup;
+    const title =
+      challenge && !user
+        ? "Check your phone"
+        : user && !loaded
+          ? "Opening your journal"
+          : creating
+            ? "Create your account"
+            : "Sign in to Sangi";
+    return (
+      <div className="entrance">
+        <main className="account-page">
+          <div className="account-pane">
+            <header className="account-top">
+              <span className="brand">
+                Sangi
+                <span className="waves" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              </span>
+              {!user && (
+                <a href={signup ? "#sign-in" : "#sign-up"}>
+                  {signup ? "Back to sign in" : "Sign up"}{" "}
+                  <ArrowRight size={15} />
+                </a>
+              )}
+            </header>
+            <section className="account-body">
+              <h1>{title}</h1>
+              {!user ? (
+                <form
+                  onSubmit={submit(async (values) => {
+                    if (challenge) {
+                      await challenge.confirm(values.otp);
+                      return;
+                    }
+                    const phone =
+                      "+91" +
+                      values.phone.replace(/[\s()-]/g, "").replace(/^\+91/, "");
+                    if (!/^\+91[0-9]{10}$/.test(phone))
+                      throw Error("Enter a 10-digit mobile number.");
+                    registration.current = signup
+                      ? {
+                          name: values.name.trim(),
+                          role: values.role.trim(),
+                          phone,
+                        }
+                      : null;
+                    setChallenge(await sdk.current.send(phone));
+                  })}
+                >
+                  <p>
+                    {challenge
+                      ? "Enter the six-digit verification code sent to your mobile number."
+                      : signup
+                        ? "Introduce yourself to the family members you’ll connect with Sangi."
+                        : "Open your private family journal with your mobile number."}
+                  </p>
+                  {!challenge && signup && (
+                    <>
+                      <label>
+                        Your name
+                        <input
+                          name="name"
+                          autoComplete="name"
+                          maxLength="60"
+                          required
+                        />
+                      </label>
+                      <label>
+                        Your family role
+                        <input
+                          name="role"
+                          placeholder="Daughter, son, caregiver…"
+                          maxLength="60"
+                          required
+                        />
+                      </label>
+                    </>
+                  )}
+                  {challenge ? (
+                    <label>
+                      SMS verification code
+                      <input
+                        key="otp"
+                        name="otp"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        autoFocus
+                        required
+                        pattern="[0-9]{6}"
+                      />
+                    </label>
+                  ) : (
+                    <label>
+                      Mobile number
+                      <span className="phone-field">
+                        <span>+91</span>
+                        <input
+                          key="phone"
+                          type="tel"
+                          name="phone"
+                          autoComplete="tel-national"
+                          placeholder="Enter mobile number"
+                          required
+                          maxLength={18}
+                        />
+                      </span>
+                    </label>
+                  )}
+                  <div id="captcha" />
+                  {authError && <p role="alert">{authError}</p>}
+                  <button className="primary" disabled={!configured || busy}>
+                    {busy
+                      ? "Please wait…"
+                      : challenge
+                        ? "Verify and continue"
+                        : signup
+                          ? "Sign up"
+                          : "Sign in"}
+                    <ArrowRight size={18} />
+                  </button>
+                  {challenge && (
+                    <button
+                      type="button"
+                      className="textbtn"
+                      onClick={() => {
+                        setChallenge(null);
+                        setError("");
+                      }}
+                    >
+                      Use another number
+                    </button>
+                  )}
+                </form>
+              ) : loaded ? (
+                <>
+                  <p>Tell your family who’s inviting them to connect.</p>
+                  {profileForm}
+                </>
+              ) : (
+                <p role="status">{loadError || "Loading your account…"}</p>
+              )}
+              {user && (
+                <button className="textbtn" onClick={signOut}>
+                  Sign out
+                </button>
+              )}
+              {error && <p role="alert">{error}</p>}
+            </section>
+            <div className="account-foot">
+              <LockKeyhole size={14} />
+              Private family access
+            </div>
+          </div>
+          <figure className="account-art">
+            <img
+              src={base + (creating ? "family-album.webp" : "open-window.webp")}
+              alt={
+                creating
+                  ? "Two generations arranging family photographs"
+                  : "A woman listening to her radio by an open window"
+              }
+            />
+          </figure>
+        </main>
+      </div>
+    );
+  }
   const dateControls = (
     <div className="dates">
       <button aria-label="Previous day" onClick={() => stepDay(-1)}>
@@ -398,17 +609,10 @@ function App() {
             ))}
           </nav>
           <div className="accountnav">
-            {demo ? (
-              <button className="sign" onClick={() => open("signin")}>
-                <UserRound size={16} />
-                Sign in
-              </button>
-            ) : (
-              <button className="sign" onClick={() => go("Settings")}>
-                <UserRound size={16} />
-                {profile?.name || "Account"}
-              </button>
-            )}
+            <button className="sign" onClick={() => go("Settings")}>
+              <UserRound size={16} />
+              {profile.name}
+            </button>
           </div>
         </div>
       </header>
@@ -423,7 +627,6 @@ function App() {
               />
               <div className="herotext">
                 <div className="heroDate">
-                  {demo && <span className="sample">Sample journal</span>}
                   {new Date(day + "T12:00").toLocaleDateString("en-IN", {
                     weekday: "long",
                     day: "numeric",
@@ -463,17 +666,11 @@ function App() {
                 <p>
                   {profile?.name} · {profile?.role}
                 </p>
-                <button
-                  className="outline"
-                  onClick={() => open(demo ? "signin" : "profile")}
-                >
+                <button className="outline" onClick={() => open("profile")}>
                   Edit profile
                 </button>
                 {user && (
-                  <button
-                    className="outline"
-                    onClick={() => sdk.current.logout()}
-                  >
+                  <button className="outline" onClick={signOut}>
                     Sign out
                   </button>
                 )}
@@ -483,19 +680,12 @@ function App() {
         )}
         <footer>
           <span>Sangi</span>
-          {demo ? (
-            <button onClick={() => open("signin")}>
-              Sample family · Sign in for your journal{" "}
-              <ArrowUpRight size={13} />
-            </button>
-          ) : (
-            <small>
-              <LockKeyhole size={13} />
-              Private family journal
-            </small>
-          )}
+          <small>
+            <LockKeyhole size={13} />
+            Private family journal
+          </small>
         </footer>
-        {!demo && !loaded && !loadError && (
+        {!loaded && !loadError && (
           <p role="status">Loading your family journal…</p>
         )}
       </main>
@@ -516,100 +706,7 @@ function App() {
             setError("");
           }}
         >
-          {modal === "signin" && (
-            <form
-              onSubmit={submit(async (v) => {
-                if (challenge) await challenge.confirm(v.otp);
-                else {
-                  setChallenge(await sdk.current.send(v.phone));
-                  if (import.meta.env.DEV)
-                    setTestCode(await sdk.current.localCode(v.phone));
-                }
-              })}
-            >
-              <p>
-                {challenge
-                  ? "Enter the verification code we sent to your phone."
-                  : "Use your phone number to open your private family journal."}
-              </p>
-              {challenge ? (
-                <label>
-                  SMS verification code
-                  {testCode && <small>Local preview code · {testCode}</small>}
-                  <input
-                    name="otp"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    required
-                    pattern="[0-9]{6}"
-                  />
-                </label>
-              ) : (
-                <label>
-                  Phone number with country code
-                  <input
-                    type="tel"
-                    autoComplete="tel"
-                    name="phone"
-                    placeholder="+919876543210"
-                    required
-                    pattern="[+][1-9][0-9]{6,14}"
-                    title="Include country code and omit spaces"
-                  />
-                </label>
-              )}
-              <div id="captcha" />
-              {authError && <p role="status">{authError}</p>}
-              <button className="primary" disabled={!configured || busy}>
-                {challenge ? "Verify code" : "Send SMS code"}
-              </button>
-              {challenge && (
-                <button
-                  type="button"
-                  className="textbtn"
-                  onClick={() => {
-                    setChallenge(null);
-                    setTestCode("");
-                  }}
-                >
-                  Use another number
-                </button>
-              )}
-            </form>
-          )}
-          {modal === "profile" && (
-            <form
-              onSubmit={submit(async (v) => {
-                await sdk.current.api("/profile", "PUT", v);
-                setData({ ...data, profile: v });
-                setModal("");
-                refreshJournal((t) => t + 1);
-              })}
-            >
-              <label>
-                Your name
-                <input
-                  name="name"
-                  defaultValue={profile?.name}
-                  maxLength="60"
-                  required
-                />
-              </label>
-              <label>
-                Your family role
-                <input
-                  name="role"
-                  defaultValue={profile?.role}
-                  placeholder="Daughter, son, caregiver…"
-                  maxLength="60"
-                  required
-                />
-              </label>
-              <button className="primary" disabled={busy}>
-                Save profile
-              </button>
-            </form>
-          )}
+          {modal === "profile" && profileForm}
           {modal === "add" && (
             <form
               onSubmit={submit(async (v) => {
@@ -641,7 +738,7 @@ function App() {
               </button>
             </form>
           )}
-          {modal === "pair" && current && <PairCode m={current} />}
+          {modal === "pair" && current?.code && <PairCode m={current} />}
           {modal === "paired" && (
             <p>
               {current?.name} has confirmed sharing. Their Sangi activity will
