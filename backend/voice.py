@@ -147,7 +147,10 @@ class VoiceSession:
         kind = args.get("kind")
         pickup_step = (kind == "ask_pickup" and self.ride.state == "need_pickup"
                        and not self.ride.pickup_question.get("question_to_ask") and not self.pending)
-        if not self.idle_for_chat() and not pickup_step:
+        after_video = (kind == "ask_destination" and self.evidence.tool == "youtube"
+                       and self.ride.state == "idle" and not self.ride.ticket and not self.pending
+                       and not self.trip_watch and not self.safety_turn and not self.repairing)
+        if not self.idle_for_chat() and not pickup_step and not after_video:
             return {"ok": True, "instruction": "Speak from the latest verified result, or ask for clarification. No further routing call is needed."}
         if not heard and not pickup_step:
             return error("Wait for the person to speak.")

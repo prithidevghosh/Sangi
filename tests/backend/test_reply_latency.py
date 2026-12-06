@@ -115,6 +115,16 @@ class ReplyLatencyTest(unittest.IsolatedAsyncioTestCase):
         await self.stream({"inputTranscription": {"text": "Which car?"}})
         self.assertFalse(self.session.request_spoken)
 
+    async def test_new_ride_after_failed_video_can_ask_for_the_destination_immediately(self):
+        self.session.action_context = True
+        self.session.evidence.tool_result("youtube", {"ok": False, "state": "youtube_unverified"})
+        self.session.ride.reply = "एक Uber राइड बुक कर दो"
+        await self.session.begin_reply({"kind": "ask_destination", "language": "hi"})
+        self.assertTrue(self.frames())
+        self.assertFalse(self.session.chat_stream)
+        self.assertFalse(self.session.ride.armed)
+        self.session.inspect_speech.assert_not_awaited()
+
     async def test_driver_watcher_reads_immediately_after_acknowledgement(self):
         import asyncio
         self.session.speech_complete.set()
