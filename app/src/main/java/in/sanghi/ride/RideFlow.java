@@ -131,14 +131,64 @@ final class RideFlow {
     locationRequest.start(RideAccess.current);
   }
 
+  void prepareNewRide(boolean riderReportsNoRide, Reply cb) {
+    var access = RideAccess.current;
+    var launch = ctx.getPackageManager().getLaunchIntentForPackage(BuildConfig.RIDE_PACKAGE);
+    if (access == null || launch == null) {
+      cb.send(json("ok", false, "message", "I couldn’t open Uber to start this trip."));
+      return;
+    }
+    pause();
+    if (screen() == null) access.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    boolean[] leftPin = {false};
+    await(6000, () -> {
+      var view = screen();
+      if (view == null) return false;
+      String trip = view.trip();
+      if (!trip.isEmpty()) {
+        cb.send(json("ok", false, "state", trip, "message", trip.equals("driver_assigned")
+            ? "Uber currently shows an assigned driver." : "Uber is currently searching for a driver."));
+        return true;
+      }
+      // A pickup pin editor is still a draft. Back out once, never press Confirm or Cancel ride.
+      if (view.has("(?iu)confirm (?:the |your )?pick[ -]?up (?:spot|location|point|area)") &&
+          !view.fieldById("header_view__label_text_view", null).isEmpty()) {
+        if (!leftPin[0]) {
+          leftPin[0] = true;
+          access.performGlobalAction(RideAccess.GLOBAL_ACTION_BACK);
+        }
+        return false;
+      }
+      boolean planner = view.destinationEntry() != null || view.pickupField() != null ||
+          view.has("(?iu)choose a ride(?: .*|$)") || (view.dropField() != null && view.has("(?iu)enter destination"));
+      if (!planner && !riderReportsNoRide) return false;
+      if (!prefs.edit().remove("pending").putString("message", "Ready for a new ride.").commit()) {
+        cb.send(json("ok", false, "message", "I couldn’t prepare a new trip. Please try again."));
+        return true;
+      }
+      stage = Stage.IDLE;
+      cb.send(json("ok", true, "state", "new_ride_ready"));
+      return true;
+    }, () -> cb.send(json("ok", false, "state", "unknown_ride_status", "message",
+        "I couldn't tell the ride status from Uber's screen. If the rider says there is no active ride, proceed with the new trip.")));
+  }
+
   void execute(String action, JSONObject args, Reply cb) {
+    if ((action.equals("open_ride_app") || action.equals("search")) && prefs.getBoolean("pending", false)) {
+      prepareNewRide(args.optBoolean("riderReportsNoRide"), result -> {
+        if (result.optBoolean("ok")) execute(action, args, cb);
+        else cb.send(result);
+      });
+      return;
+    }
     switch (action) {
+      case "prepare_new_ride" -> prepareNewRide(args.optBoolean("riderReportsNoRide"), cb);
       case "search", "resume_destination", "search_pickup" -> search(action, args.optString("address"), args.optBoolean("forcePickup"), args.optBoolean("editDestination"), cb);
       case "locate_pickup" -> locatePickup(cb);
       case "search_current_pickup" -> search("search_pickup", locatedAddress, false, false, cb);
       case "open_ride_app" -> {
-        if (prefs.getBoolean("pending", false) || RideAccess.current == null) {
-          cb.send(json("ok", false, "message", "Check the previous booking and enable Sangi ride assistance."));
+        if (RideAccess.current == null) {
+          cb.send(json("ok", false, "message", "Enable Sangi ride assistance to open Uber."));
           return;
         }
         var launch = ctx.getPackageManager().getLaunchIntentForPackage(BuildConfig.RIDE_PACKAGE);
@@ -149,8 +199,10 @@ final class RideFlow {
         pause();
         if (screen() == null) RideAccess.current.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         await(8000, () -> {
-          if (screen() == null) return false;
-          cb.send(json("ok", true));
+          var view = screen();
+          if (view == null) return false;
+          if (!view.trip().isEmpty()) cb.send(json("ok", false, "state", view.trip(), "message", "Uber shows an active ride."));
+          else cb.send(json("ok", true));
           return true;
         }, () -> finishError(cb, "I couldn’t open Uber on this phone."));
       }
@@ -221,6 +273,10 @@ final class RideFlow {
         () -> {
           var s = screen();
           if (s == null) return false;
+          if (!s.trip().isEmpty()) {
+            cb.send(json("ok", false, "state", s.trip(), "message", "Uber shows an active ride."));
+            return true;
+          }
           if (!forPickup && !resuming) {
             var location = ctx.getSystemService(android.location.LocationManager.class);
             if (forcePickup || (location != null && !location.isLocationEnabled())
