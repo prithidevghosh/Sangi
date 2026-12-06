@@ -34,7 +34,7 @@ final class RideFlow {
   int generation;
   String query = "", chosen = "", pickup = "", fare = "", product = "";
   List<String> shown = List.of();
-  String chosenPickup = "", locatedAddress = "";
+  String chosenPickup = "", locatedAddress = "", previousDrop = "";
   CurrentPickup.Request locationRequest;
   long deadline;
   boolean duplicateName;
@@ -201,6 +201,7 @@ final class RideFlow {
     stage = resuming ? Stage.RESUMING_DESTINATION : Stage.SEARCHING;
     query = address;
     chosen = "";
+    previousDrop = "";
     var launch = ctx.getPackageManager().getLaunchIntentForPackage(BuildConfig.RIDE_PACKAGE);
     if (launch == null) {
       finishError(cb, "Install Uber and sign in before requesting a ride.");
@@ -241,6 +242,7 @@ final class RideFlow {
                 cb.send(json("ok", true, "options", new JSONArray(shown), "alreadyDisplayed", true));
                 return true;
               }
+              previousDrop = title;
               waitingFor[0] = "edit_previous_dropoff";
               if (openedRouteAt[0] == 0) {
                 var edit = s.routeEditor(chosenPickup, displayed);
@@ -284,7 +286,7 @@ final class RideFlow {
             retried[0] = true;
           }
           if (!typed[0]) {
-            previous[0] = labels(s.options(address, forPickup)).toString();
+            previous[0] = labels(addressRows(s, forPickup)).toString();
             boolean alreadyEntered = address.contentEquals(RideAccess.str(field.getText()));
             if (alreadyEntered) previous[0] = "";
             typed[0] = alreadyEntered || s.setAddress(field, address);
@@ -294,9 +296,10 @@ final class RideFlow {
           if (!address.equals(RideAccess.str(field.getText()))
               || SystemClock.elapsedRealtime() - wrote[0] < 650) return false;
           waitingFor[0] = "address_matches";
-          var opts = labels(s.options(address, forPickup));
+          var opts = labels(addressRows(s, forPickup));
           String key = opts.toString();
-          if (opts.isEmpty() || key.equals(previous[0])) return false;
+          if (opts.isEmpty()) return false;
+          if (key.equals(previous[0]) && (forPickup || !opts.stream().allMatch(this::matchesQuery))) return false;
           if (!key.equals(stable[0])) {
             stable[0] = key;
             first[0] = SystemClock.elapsedRealtime();
@@ -323,6 +326,23 @@ final class RideFlow {
             finishError(cb, "Uber’s address suggestions weren’t readable. Try a more specific address.");
           }
         });
+  }
+
+  boolean matchesQuery(String label) {
+    var words = Arrays.asList(RideAccess.norm(label).split(" +"));
+    return words.containsAll(Arrays.asList(RideAccess.norm(query).split(" +")));
+  }
+
+  List<RideAccess.Row> addressRows(RideAccess.Screen screen, boolean forPickup) {
+    var rows = screen.options(query, forPickup);
+    if (forPickup || previousDrop.isEmpty()) return rows;
+    var fresh = new ArrayList<RideAccess.Row>();
+    for (var row : rows) {
+      String name = row.label.split(" · ", 2)[0];
+      if (!RideAccess.norm(previousDrop).equals(RideAccess.norm(name)) || matchesQuery(row.label))
+        fresh.add(row);
+    }
+    return fresh;
   }
 
   static List<String> labels(List<RideAccess.Row> opts) {
@@ -358,7 +378,7 @@ final class RideFlow {
       finishError(cb, "Uber’s address screen changed. Search again.");
       return;
     }
-    var options = s.options(query, forPickup);
+    var options = addressRows(s, forPickup);
     chosen = shown.get(i);
     duplicateName =
         shown.stream()
