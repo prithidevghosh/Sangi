@@ -138,13 +138,17 @@
           },
           {
             "name": "book_ride",
-            "description": "Request the reviewed ride only after speaking the current quote and receiving fresh approval.",
+            "description": "After a fare list, a booking request naming a vehicle starts its review: include vehicle and the choose_vehicle ticket. Only in state review, after reading that quote and receiving a separate fresh yes, use its review ticket to submit.",
             "parameters": {
               "type": "OBJECT",
               "properties": {
                 "ticket": {
                   "type": "STRING",
-                  "description": "Current quote ticket"
+                  "description": "Current choose_vehicle or review ticket"
+                },
+                "vehicle": {
+                  "type": "STRING",
+                  "description": "Include exact listed vehicle when the rider names a vehicle to book after hearing fares."
                 }
               },
               "required": [

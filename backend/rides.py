@@ -244,7 +244,7 @@ class Ride:
         self.fares = fares
         return {**self.ask("choose_vehicle"), "fares": fares, "pickup": pickup,
                 "destination": self.trip_destination,
-                "instruction": "Answer the price question using the matching Uber labels and amounts. For a missing option, say its price was not visible for this trip. To select a vehicle, wait for the rider to name one."}
+                "instruction": "Answer the price question using the matching Uber labels and amounts. For a missing option, say its price was not visible for this trip. If the rider names a ride to book, call choose_ride_vehicle with its exact label for a verified quote. Wait to ask for booking confirmation until state is review."}
 
     def matches_pickup(self, pickup):
         return not self.confirmed_pickup or normalize(pickup) in {
@@ -355,6 +355,26 @@ class Ride:
             self.destination_query = address.strip()
             self.confirmed_pickup = ""
             return await self.search_drop("search", current=current)
+        if name == "book_ride" and self.state == "choose_vehicle":
+            # "Book Uber Go" after a fare list selects a vehicle. Only a separate
+            # answer after the verified review can submit a ride.
+            if args.get("ticket") != self.ticket or time.monotonic() >= self.expires:
+                return error("That booking approval expired. Ask the rider to choose a vehicle again.")
+            product = match_product(args.get("vehicle"), self.fares)
+            if not args.get("vehicle") and len(self.fares) == 1:
+                product = next(iter(self.fares))
+            if product:
+                return await self.handle("choose_ride_vehicle", {**args, "vehicle": product})
+            return {
+                "ok": True, "state": self.state, "ticket": self.ticket,
+                "available": list(self.fares),
+                "instruction": "If the rider named a listed vehicle in their last answer, call "
+                               "choose_ride_vehicle now with its exact label and this ticket. Otherwise ask "
+                               "which vehicle to book. Only the quote tool can provide a booking review.",
+            }
+        if name == "book_ride" and self.state == "review" and args.get("ticket") != self.ticket:
+            return {**self.ask("review"), **self.quote,
+                    "instruction": "Read this current quote and ask for a fresh yes before using this ticket."}
         expected = {
             "search_pickup": "choose_pickup" if self.state == "choose_pickup" else "need_pickup",
             "confirm_pickup": "choose_pickup",

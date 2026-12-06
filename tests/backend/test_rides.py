@@ -49,6 +49,29 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.ride.armed, state != "review")
             self.assertEqual(self.ride.reply, "Change the pickup")
 
+    async def test_booking_from_price_list_only_prepares_the_named_ride(self):
+        async def execute(action, args):
+            self.actions.append(action)
+            if action == "quote":
+                return {"ok": True, **args, "pickup": "Park Gate", "fare": "₹827.53"}
+            self.assertEqual(action, "submit")
+            return {"ok": True, "state": "searching_driver"}
+        self.ride.execute = execute
+        self.ride.trip_destination = "Airport"
+        self.ride.fares = {"Uber Go AC": "₹827.53", "Non AC Saver": "₹780.81"}
+        menu = self.ride.ask("choose_vehicle")
+        self.ride.reply, self.ride.armed = "Uber Go AC बुक कर दो", True
+        clarify = await self.ride.handle("book_ride", {"ticket": menu["ticket"]})
+        self.assertEqual(clarify["state"], "choose_vehicle")
+        self.assertEqual(self.actions, [])
+        review = await self.ride.handle("book_ride", {"ticket": menu["ticket"], "vehicle": "Uber Go AC"})
+        self.assertEqual(review["state"], "review")
+        self.assertFalse((await self.ride.handle("book_ride", {"ticket": review["ticket"]}))["ok"])
+        self.assertEqual(self.actions, ["quote"])
+        self.ride.reply, self.ride.armed = "हाँ", True
+        self.assertEqual((await self.ride.handle("book_ride", {"ticket": review["ticket"]}))["state"], "searching_driver")
+        self.assertEqual(self.actions, ["quote", "submit"])
+
     async def test_expired_approval(self):
         self.ride.expires = 0
         self.ride.armed = True
