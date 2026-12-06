@@ -139,12 +139,14 @@ public final class RideAccess extends AccessibilityService {
       return null;
     }
 
-    boolean showsPickupChip(String chosen) {
-      String name = norm(chosen.split(" · ", 2)[0]);
-      for (var n : nodes)
-        if (str(n.getViewIdResourceName()).endsWith(":id/ub__location_edit_search_pickup_view")
-            && norm(own(n)).equals(name)) return true;
-      return false;
+    Row destinationEntry() {
+      for (var n : nodes) {
+        if (!str(n.getViewIdResourceName()).endsWith(":id/ub__location_edit_search_destination_view")) continue;
+        for (var action = n; action != null; action = action.getParent()) {
+          if (action.isClickable() && action.isEnabled()) return new Row(action, own(n));
+        }
+      }
+      return button("(?:Where to\\??|Enter (?:a )?destination|Search destination|Change destination)(?: · .*?)?");
     }
 
     Row pickupEntry() {
@@ -365,6 +367,24 @@ public final class RideAccess extends AccessibilityService {
         pickup = from;
       }
       return pickup;
+    }
+
+    String displayedDropForPickup(String confirmed) {
+      String origin = confirmed.split(" · ", 2)[0].trim();
+      if (origin.isEmpty()) return "";
+      String explicit = place("destination|drop.off|dropoff");
+      if (!explicit.isEmpty() && norm(pickup()).equals(norm(origin))) return explicit;
+      if (!has("(?iu)choose a ride(?:\\s+.*)?")) return "";
+      String prefix = origin + " to ", drop = "";
+      for (var n : nodes) {
+        String route = own(n);
+        if (!str(n.getClassName()).endsWith("Button") ||
+            !route.regionMatches(true, 0, prefix, 0, prefix.length())) continue;
+        String label = route.substring(prefix.length()).trim();
+        if (!drop.isEmpty() && !drop.equals(label)) return "";
+        drop = label;
+      }
+      return drop;
     }
 
     boolean showsDestination(String chosen, boolean duplicatedName) {

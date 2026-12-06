@@ -13,7 +13,9 @@ final class RideFlow {
     NEED_PICKUP,
     PICKUPS,
     PICKUP_SET,
+    RESUMING_DESTINATION,
     DESTINATIONS,
+    DISPLAYED_DESTINATION,
     SELECTING,
     REVIEW,
     SUBMITTING,
@@ -64,10 +66,12 @@ final class RideFlow {
     else stage = Stage.IDLE;
   }
 
-  void cancelCommand(boolean keepFareRoute) {
+  void cancelCommand(boolean keepFareRoute, boolean keepPickup) {
     boolean readable = keepFareRoute && (stage == Stage.SELECTING || stage == Stage.REVIEW);
+    boolean resume = keepPickup && (stage == Stage.RESUMING_DESTINATION || stage == Stage.PICKUP_SET || stage == Stage.DESTINATIONS);
     pause();
-    if (readable && stage == Stage.IDLE) stage = Stage.SELECTING;
+    if (stage == Stage.IDLE && readable) stage = Stage.SELECTING;
+    if (stage == Stage.IDLE && resume) stage = Stage.PICKUP_SET;
   }
 
   void finishError(Reply cb, String why) {
@@ -190,7 +194,7 @@ final class RideFlow {
     cancelLocation();
     generation++;
     if (action.equals("search")) chosenPickup = "";
-    stage = Stage.SEARCHING;
+    stage = resuming ? Stage.RESUMING_DESTINATION : Stage.SEARCHING;
     query = address;
     chosen = "";
     var launch = ctx.getPackageManager().getLaunchIntentForPackage(BuildConfig.RIDE_PACKAGE);
@@ -202,7 +206,7 @@ final class RideFlow {
       ctx.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     message("Looking in Uber for “" + address + "”…");
     final boolean[] plannerOpened = {false}, opened = {false}, typed = {false}, leftFare = {false}, retried = {false};
-    final String[] previous = {""}, stable = {""};
+    final String[] previous = {""}, stable = {""}, waitingFor = {"uber_window"};
     final long[] first = {0}, wrote = {0};
     await(
         20000,
@@ -220,16 +224,24 @@ final class RideFlow {
             }
           }
           var field = forPickup ? s.pickupField() : s.dropField();
-          if (field == null) {
+          if (resuming && field == null) {
+            String displayed = s.displayedDropForPickup(chosenPickup);
+            if (!displayed.isBlank() && !s.offers().isEmpty()) {
+              shown = List.of(displayed);
+              stage = Stage.DISPLAYED_DESTINATION;
+              cb.send(json("ok", true, "options", new JSONArray(shown), "alreadyDisplayed", true));
+              return true;
+            }
+          }
+          if (field == null || (resuming && s.pickupField() != null && s.pickupField().isFocused())) {
+            waitingFor[0] = "destination_editor";
             if (forPickup && !leftFare[0] && s.has("(?iu)choose a ride(?:\\s+.*)?")) {
               // Return to route editing before entering a new pickup on a warm start.
               leftFare[0] = RideAccess.current.performGlobalAction(RideAccess.GLOBAL_ACTION_BACK);
               return false;
             }
             if (!opened[0]) {
-              var to = forPickup ? s.pickupEntry() :
-                  s.button("(?:Where to\\??|Enter (?:a )?destination|Search destination|Change"
-                      + " destination)(?: · .*?)?");
+              var to = forPickup ? s.pickupEntry() : s.destinationEntry();
               if (to != null) opened[0] = to.tap();
               else if (forPickup && !plannerOpened[0]) {
                 var planner = s.button("Where to\\??");
@@ -238,7 +250,9 @@ final class RideFlow {
             }
             return false;
           }
-          if (resuming && !s.showsPickupChip(chosenPickup)) return false;
+          // The confirmed row can become a shortened or reformatted pickup chip.
+          // Only edit the destination here; verify the actual pickup again at the fare.
+          waitingFor[0] = "destination_text";
           String text = RideAccess.str(field.getText());
           // Uber can recreate the editor when it finishes applying the pickup.
           if (resuming && typed[0] && !retried[0]
@@ -257,6 +271,7 @@ final class RideFlow {
           }
           if (!address.equals(RideAccess.str(field.getText()))
               || SystemClock.elapsedRealtime() - wrote[0] < 650) return false;
+          waitingFor[0] = "address_matches";
           var opts = labels(s.options(address, forPickup));
           String key = opts.toString();
           if (opts.isEmpty() || key.equals(previous[0])) return false;
@@ -278,6 +293,10 @@ final class RideFlow {
             stage = Stage.NEED_PICKUP;
             cb.send(json("ok", false, "pickupRequired", true,
                 "message", "Uber did not show a clear pickup match. What nearby landmark should I search for?"));
+          } else if (resuming) {
+            stage = Stage.PICKUP_SET;
+            cb.send(json("ok", false, "pickupKept", true, "waitingFor", waitingFor[0],
+                "message", "Your pickup is set. I couldn’t verify a drop-off match. Which branch or nearby landmark should I search for?"));
           } else {
             finishError(cb, "Uber’s address suggestions weren’t readable. Try a more specific address.");
           }
@@ -292,6 +311,19 @@ final class RideFlow {
 
   void select(JSONObject a, boolean forPickup, Reply cb) {
     int i = shown.indexOf(a.optString(forPickup ? "pickup" : "destination"));
+    if (!forPickup && stage == Stage.DISPLAYED_DESTINATION && i == 0
+        && new JSONArray(shown).toString().equals(String.valueOf(a.optJSONArray("options")))) {
+      var view = screen();
+      if (view == null || !shown.get(0).equals(view.displayedDropForPickup(chosenPickup)) || view.offers().isEmpty()) {
+        finishError(cb, "The displayed route changed. Check the drop-off again.");
+        return;
+      }
+      chosen = shown.get(0);
+      duplicateName = false;
+      stage = Stage.SELECTING;
+      cb.send(json("ok", true, "canListFares", true));
+      return;
+    }
     if (stage != (forPickup ? Stage.PICKUPS : Stage.DESTINATIONS)
         || i < 0
         || !new JSONArray(shown).toString().equals(String.valueOf(a.optJSONArray("options")))) {

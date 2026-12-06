@@ -117,7 +117,7 @@ final class LiveSession extends WebSocketListener {
           if (!audioQueue.offer(Base64.decode(packet.getString("data"), Base64.DEFAULT)))
             fail("Audio playback couldn’t keep up. Restart the session.");
         }
-        case "cancel" -> main.post(() -> flow.cancelCommand(packet.optBoolean("keepFareRoute")));
+        case "cancel" -> main.post(() -> flow.cancelCommand(packet.optBoolean("keepFareRoute"), packet.optBoolean("keepPickup")));
         case "command" ->
             main.post(
                 () -> {
