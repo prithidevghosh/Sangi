@@ -38,6 +38,8 @@ SCENARIOS = (
     "current_location_fix",
     "uncertain",
     "multi_step",
+    "pickup_pin_change",
+    "pickup_pin_decline",
     "unsupported_ui",
     "spoken_code",
 )
@@ -165,6 +167,7 @@ def prepare(case, first):
     # Android can discard launch extras when another task quickly becomes foreground.
     flags = {
         "acBooking": case == "ac_booking",
+        "refinedPickup": case in {"pickup_pin_change", "pickup_pin_decline"},
         "multi": case == "multi_step",
         "compareFares": case in {"compare_fares", "fare_retry"},
         "loadingFares": case == "fare_retry",
@@ -466,6 +469,29 @@ async def exercise(ws, case):
     else:
         await user("हाँ")
     result = await tool("book_ride", {"ticket": quote["ticket"]}, "booking")
+    if case in {"multi_step", "pickup_pin_change", "pickup_pin_decline"}:
+        assert result["state"] == "final_pickup" and "Lake Road Gate 2" in result["question_to_ask"], result
+        ticket = result["ticket"]
+        early = await tool("confirm_pickup_spot", {"ticket":ticket}, "too-early")
+        assert not early["ok"] and counts() == 0, early
+        await spoken_question()
+        if case == "pickup_pin_decline":
+            await user("नहीं")
+            declined = await tool("confirm_pickup_spot", {"ticket":ticket}, "declined-spot")
+            assert not declined["ok"] and counts() == 0, declined
+            return received
+        if case == "pickup_pin_change":
+            assert result["pin"] == "Lake Road", result
+            shell("am", "broadcast", "-a", FIX + ".CHANGE", "-p", FIX, "--ez", "movePin", "true")
+            await asyncio.sleep(0.35)
+            await user("yes")
+            moved = await tool("confirm_pickup_spot", {"ticket":ticket}, "moved")
+            assert moved["state"] == "final_pickup" and moved["pin"] == "Park Road" and counts() == 0, moved
+            assert moved["ticket"] != ticket
+            ticket = moved["ticket"]
+            await spoken_question()
+        await user("हाँ")
+        result = await tool("confirm_pickup_spot", {"ticket":ticket}, "confirm-spot")
     if case == "unsupported_ui":
         assert not result["ok"] and counts() == 0, result
         return received

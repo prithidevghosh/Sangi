@@ -17,6 +17,8 @@ public final class Fixture extends Activity {
   int price = 184;
   boolean acBooking;
   boolean compareFares, loadingFares, needsBranch, dropAlreadySet, staleAirport;
+  boolean refinedPickup;
+  String pinStreet = "Lake Road";
   String pickup = "Lake Road Gate 2";
   boolean multi, missingPickup, unknownResult, replaceOptions, submitted;
   final Handler ui = new Handler(Looper.getMainLooper());
@@ -26,6 +28,10 @@ public final class Fixture extends Activity {
           if (i.getBooleanExtra("faresReady", false)) {
             loadingFares = false;
             if (state.equals("quote")) quote();
+          }
+          if (i.hasExtra("movePin") && state.equals("pickup")) {
+            pinStreet = "Park Road";
+            finalPickup();
           }
           if (i.hasExtra("price")) {
             price = i.getIntExtra("price", 184);
@@ -56,6 +62,7 @@ public final class Fixture extends Activity {
     if (compareFares) product = "Auto";
     acBooking = flags.getBoolean("acBooking", false);
     if (acBooking) product = "Non AC Saver";
+    refinedPickup = flags.getBoolean("refinedPickup", false);
     multi = flags.getBoolean("multi", false);
     missingPickup = flags.getBoolean("missingPickup", false);
     unknownResult = flags.getBoolean("unknown", false);
@@ -79,11 +86,12 @@ public final class Fixture extends Activity {
     setContentView(page);
   }
 
-  void text(String v) {
+  TextView text(String v) {
     var t = new TextView(this);
     t.setText(v);
     t.setTextSize(20);
     page.addView(t);
+    return t;
   }
 
   Button button(String name, View.OnClickListener click) {
@@ -250,7 +258,8 @@ public final class Fixture extends Activity {
     button(
         "Choose " + product,
         v -> {
-          if (multi) {
+          if (refinedPickup) finalPickup();
+          else if (multi) {
             state = "pickup";
             base();
             route();
@@ -258,6 +267,22 @@ public final class Fixture extends Activity {
             button("Confirm pickup", w -> submit());
           } else submit();
         });
+  }
+
+  void finalPickup() {
+    state = "pickup";
+    base();
+    text("Pick-up on " + pinStreet).setId(R.id.address_text);
+    text("Confirm the pickup spot").setId(R.id.header_view__label_text_view);
+    text(pickup).setId(R.id.header_view__paragraph_text_view);
+    var section = new LinearLayout(this);
+    section.setId(R.id.ub__location_refinement_sheet_selection_section_list_item_view);
+    var title = new TextView(this);
+    title.setText(pickup);
+    title.setId(R.id.title_text);
+    section.addView(title);
+    page.addView(section);
+    button("Confirm pickup", v -> submit()).setId(R.id.confirm_button);
   }
 
   void submit() {

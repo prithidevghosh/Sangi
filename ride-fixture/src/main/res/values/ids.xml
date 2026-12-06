@@ -4,4 +4,10 @@
   <item type="id" name="ub__location_edit_search_pickup_edit"/>
   <item type="id" name="ub__text_search_v2_results"/>
   <item type="id" name="order_selection_order_list"/>
+  <item type="id" name="address_text"/>
+  <item type="id" name="header_view__label_text_view"/>
+  <item type="id" name="header_view__paragraph_text_view"/>
+  <item type="id" name="ub__location_refinement_sheet_selection_section_list_item_view"/>
+  <item type="id" name="title_text"/>
+  <item type="id" name="confirm_button"/>
 </resources>
