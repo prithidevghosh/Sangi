@@ -126,3 +126,17 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(parts[0]["text"])["facts"], facts)
         with wave.open(io.BytesIO(base64.b64decode(parts[1]["inlineData"]["data"]))) as wav:
             self.assertEqual(wav.readframes(wav.getnframes()), self.pcm)
+
+    async def test_only_transport_failures_retry_and_use_identical_audio(self):
+        import httpx
+        from backend.speech_guard import request_review
+        client = AsyncMock()
+        ok = httpx.Response(200)
+        client.post.side_effect = [httpx.ReadTimeout("no verdict"), ok]
+        self.assertIs(await request_review(client, "https://example.test", {}, b"same"), ok)
+        self.assertEqual([c.kwargs["content"] for c in client.post.await_args_list], [b"same", b"same"])
+        for status in (200, 400, 403, 429):
+            client.post.reset_mock()
+            client.post.side_effect = [httpx.Response(status)]
+            self.assertEqual((await request_review(client, "https://example.test", {}, b"x")).status_code, status)
+            self.assertEqual(client.post.await_count, 1)

@@ -126,6 +126,18 @@ different fact, all action or approval requests, generic filler, and all claims 
 was requested or booked. No opening phrase can request consent. All normal checks still apply."""
 
 
+async def request_review(client, url, headers, payload):
+    # A transient transport failure has no verdict. Retry the same audio and
+    # facts before asking Live to regenerate and speak the whole turn again.
+    try:
+        response = await client.post(url, headers=headers, content=payload, timeout=4)
+    except (httpx.TimeoutException, httpx.NetworkError):
+        response = None
+    if response is None or response.status_code in (502, 503, 504):
+        response = await client.post(url, headers=headers, content=payload, timeout=6)
+    return response
+
+
 async def inspect_speech(model, token, transcript, pcm, facts, *, client=None):
     """Returns (allowed, approval_prompt). Invalid or unavailable verdicts fail closed."""
     if not transcript.strip() or not pcm or RECEIPT_WORDS.search(transcript):
@@ -155,9 +167,9 @@ async def inspect_speech(model, token, transcript, pcm, facts, *, client=None):
         headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json", "Content-Encoding": "gzip"}
         if client is None:
             async with httpx.AsyncClient(timeout=8) as temporary:
-                response = await temporary.post(url, headers=headers, content=payload)
+                response = await request_review(temporary, url, headers, payload)
         else:
-            response = await client.post(url, headers=headers, content=payload)
+            response = await request_review(client, url, headers, payload)
         response.raise_for_status()
         answer = json.loads(response.json()["candidates"][0]["content"]["parts"][-1]["text"])
         if facts.get("opening_phrase_only") and (answer["claim"] != "none" or answer["approval_prompt"] != "none"):
