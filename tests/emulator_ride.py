@@ -33,6 +33,7 @@ SCENARIOS = (
     "youtube_to_uber",
     "ac_booking",
     "bike_booking",
+    "xl_booking",
     "duplicate_fare_header",
     "visible_fares_unbound",
     "fare_change",
@@ -219,10 +220,11 @@ def prepare(case, first):
     # Android can discard launch extras when another task quickly becomes foreground.
     flags = {
         "bikeBooking": case == "bike_booking",
-        "acBooking": case in {"ac_booking", "bike_booking", "duplicate_fare_header", "visible_fares_unbound"},
+        "xlBooking": case == "xl_booking",
+        "acBooking": case in {"ac_booking", "xl_booking", "bike_booking", "duplicate_fare_header", "visible_fares_unbound"},
         "duplicateHeader": case in {"bike_booking", "duplicate_fare_header", "visible_fares_unbound"},
         "hideFareRoute": case == "visible_fares_unbound",
-        "refinedPickup": case in {"pickup_pin_change", "pickup_pin_decline"},
+        "refinedPickup": case in {"xl_booking", "pickup_pin_change", "pickup_pin_decline"},
         "nestedHome": case == "nested_home_pickup",
         "multi": case == "multi_step",
         "compareFares": case in {"compare_fares", "fare_retry"},
@@ -509,8 +511,8 @@ async def exercise(ws, case):
         options = await tool("set_ride_destination", search, "search")
     assert options.get("state") == "choose_destination", options
     assert options["options"] == [
-        ("Blue Peacock Library North Gate" if case == "ac_booking" else "Blue Peacock Library") + " · North Gate, Bengaluru",
-        ("Blue Peacock Library South Gate" if case == "ac_booking" else "Blue Peacock Library") + " · South Gate, Bengaluru",
+        ("Blue Peacock Library North Gate" if case in {"ac_booking", "xl_booking"} else "Blue Peacock Library") + " · North Gate, Bengaluru",
+        ("Blue Peacock Library South Gate" if case in {"ac_booking", "xl_booking"} else "Blue Peacock Library") + " · South Gate, Bengaluru",
     ], options
     if case == "wrong_address":
         shell(
@@ -545,7 +547,7 @@ async def exercise(ws, case):
         refused = await tool("book_ride", {"ticket": options["ticket"]}, "unbound-booking")
         assert not refused["ok"] and counts() == 0, refused
         return received
-    if case in {"ac_booking", "duplicate_fare_header", "bike_booking"}:
+    if case in {"ac_booking", "duplicate_fare_header", "bike_booking", "xl_booking"}:
         assert quote["state"] == "choose_vehicle", quote
         await spoken_question()
         await send({"serverContent":{"modelTurn":{"parts":[{"inlineData":{
@@ -553,8 +555,9 @@ async def exercise(ws, case):
         await asyncio.sleep(0.12)
         await send({"serverContent":{"interrupted":True}})
         bike = case == "bike_booking"
-        await user("Bike Saver book kar do bas." if bike else "Uber Go AC बुक कर दो")
-        quote = await tool("choose_ride_vehicle", {"ticket": quote["ticket"], "vehicle": "bike" if bike else "Uber Go AC"}, "vehicle")
+        vehicle = {"bike_booking": "bike", "xl_booking": "UberXL"}.get(case, "Uber Go AC")
+        await user("Bike Saver book kar do bas." if bike else vehicle + " बुक कर दो")
+        quote = await tool("choose_ride_vehicle", {"ticket": quote["ticket"], "vehicle": vehicle}, "vehicle")
         if bike:
             assert quote["vehicle"] == "Bike Saver" and counts() == 0, quote
     if case == "fare_retry":
@@ -586,7 +589,7 @@ async def exercise(ws, case):
         return received
     assert (
         quote["state"] == "review"
-        and quote["fare"] == ("₹136.73" if case == "bike_booking" else "₹184")
+        and quote["fare"] == {"bike_booking": "₹136.73", "xl_booking": "₹563.12"}.get(case, "₹184")
         and ("North Gate" if case == "duplicate_fare_header" else "South Gate") in quote["destination"]
     ), quote
     if case in {"current_location_off", "current_location_fix", "current_location_fused"}:
@@ -621,7 +624,7 @@ async def exercise(ws, case):
         await spoken_question()
         await user("हां, कर दीजिए।")
     else:
-        await user("Book the bike" if case == "bike_booking" else "हाँ")
+        await user({"bike_booking": "Book the bike", "xl_booking": "हां जी, बुक कर दो।"}.get(case, "हाँ"))
     if case == "youtube_to_uber":
         shell("am", "start", "-W", "-n", FIX + "/.FocusInterruption")
         await asyncio.sleep(0.8)
@@ -636,7 +639,7 @@ async def exercise(ws, case):
         assert result.get("noTap") is True and counts() == 0, result
         assert "call protection" in result["message"].lower(), result
         return received
-    if case in {"multi_step", "pickup_pin_change", "pickup_pin_decline"}:
+    if case in {"multi_step", "pickup_pin_change", "pickup_pin_decline", "xl_booking"}:
         assert result["state"] == "final_pickup" and "Lake Road Gate 2" in result["question_to_ask"], result
         ticket = result["ticket"]
         early = await tool("confirm_pickup_spot", {"ticket":ticket}, "too-early")
@@ -679,10 +682,13 @@ async def exercise(ws, case):
         assert (
             result["state"] in ("searching_driver", "driver_assigned") and counts() == 1
         ), result
-        if case in {"success", "ac_booking"}:
+        if case in {"success", "ac_booking", "xl_booking"}:
             duplicate = await tool("book_ride", {"ticket": quote["ticket"]}, "booking")
-            assert duplicate == result and counts() == 1, duplicate
-            if case == "ac_booking":
+            if case == "xl_booking":
+                assert duplicate["state"] == "final_pickup" and counts() == 1, duplicate
+            else:
+                assert duplicate == result and counts() == 1, duplicate
+            if case in {"ac_booking", "xl_booking"}:
                 # The rider stays silent. The backend should announce assignment on its own.
                 await spoken_question()
                 async with asyncio.timeout(15):

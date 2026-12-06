@@ -361,7 +361,11 @@ class Ride:
             return False
         # Treat a named imperative as approval only for the vehicle just reviewed.
         # Match the entire utterance so a question, negation or correction cannot pay.
-        heard = re.sub(r"^(?:haan|han|हाँ|हां|yes) ", "", heard)
+        # Keep a polite affirmative and its imperative composable. Strip only an
+        # initial acknowledgement, then check the *whole* remaining instruction.
+        heard = re.sub(r"^(?:(?:हाँ|हां)(?: जी)?|जी (?:हाँ|हां)|(?:haan|han)(?: ji)?|yes) ", "", heard)
+        if heard in YES or heard in {"book kar do", "book kar dijiye", "बुक कर दीजिए", "बुक कर दीजिये"}:
+            return True
         match = re.fullmatch(r"(?:please )?book (?:the |an? )?(.+?)(?: please)?", heard)
         if not match:
             match = re.fullmatch(r"(?:अरे )?(?:बुक (?:कीजिए|कर दो)) (.+?)(?: भाई)?", heard)
@@ -369,7 +373,8 @@ class Ride:
             match = re.fullmatch(r"(.+?) (?:book (?:kar do|karo)|बुक (?:कीजिए|कर दो))(?: bas| बस| भाई)?", heard)
         if not match:
             return False
-        name_spoken = {"बाइक सेवर": "bike saver", "ऑटो": "auto"}.get(match[1], match[1])
+        name_spoken = {"बाइक सेवर": "bike saver", "ऑटो": "auto", "उबर एक्सएल": "UberXL",
+                       "ऊबर एक्सएल": "UberXL", "उबर एक्स एल": "UberXL", "ऊबर एक्स एल": "UberXL"}.get(match[1], match[1])
         vehicle = self.quote["vehicle"]
         return match_product(name_spoken, self.fares or [vehicle]) == vehicle
 
@@ -653,7 +658,7 @@ class Ride:
                         "message": "Uber still needs your pickup confirmation."}
             return {**self.ask("review"), **self.quote, "ok": False, "booking_status": "not_requested",
                     "message": "I haven’t requested this ride.",
-                    "instruction": "Read the reviewed vehicle and fare and ask whether to book it. Wait for a fresh yes."}
+                    "instruction": "Explain briefly that the booking answer was unclear. Ask whether to book this vehicle at this fare, and invite a simple yes or no in the rider’s language."}
         if name == "confirm_pickup_spot":
             self.reset()
             # The first tap already holds the booking reservation. Never issue submit again.

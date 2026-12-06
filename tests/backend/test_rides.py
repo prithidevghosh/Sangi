@@ -186,6 +186,25 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["state"], "searching_driver")
         self.assertEqual([call.args[0] for call in ride.execute.await_args_list], ["quote", "submit"])
 
+    async def test_uberxl_polite_confirmation_after_verified_price_submits_once(self):
+        from unittest.mock import AsyncMock
+        from backend.rides import normalize
+        ride = self.ride
+        ride.quote.update(vehicle="UberXL", fare="₹563.12")
+        ride.fares = {"Auto": "₹223.78", "UberXL": "₹563.12"}
+        ride.execute = AsyncMock(return_value={"ok": True, "state": "searching_driver"})
+        for words in ("हां जी, बुक कर दो।", "हाँ जी, बुक कर दीजिए।", "haan ji, book kar do",
+                      "हाँ जी, उबर एक्स एल बुक कर दो।", "जी हाँ, बुक कर दो।"):
+            self.assertTrue(ride.approves_payment("book_ride", normalize(words)), words)
+        for words in ("हाँ जी, बुक मत कर दो", "हां जी, बुक कर दो क्या?", "हां जी, ऑटो बुक कर दो",
+                      "haan ji but wait", "हाँ जी अगर किराया कम हो तो बुक कर दो"):
+            self.assertFalse(ride.approves_payment("book_ride", normalize(words)), words)
+        ride.reply, ride.armed = "हां जी, बुक कर दो।", True
+        ticket = ride.ticket
+        self.assertEqual((await ride.handle("book_ride", {"ticket": ticket}))["state"], "searching_driver")
+        self.assertFalse((await ride.handle("book_ride", {"ticket": ticket}))["ok"])
+        ride.execute.assert_awaited_once_with("submit", ride.quote)
+
     def test_equivalent_hindi_pickup_confirmations_remain_pickup_only(self):
         from backend.rides import normalize
         for words in ("हाँ, यहीं से पिकअप कर लो।", "हां, यहीं से पिकअप कर लो।", "haan yahin se pickup kar lo"):
