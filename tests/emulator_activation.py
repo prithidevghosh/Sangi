@@ -53,7 +53,7 @@ def exercise(serial, tls_dir):
     def open_home():
         adb("shell", "am", "start", "-W", "-n", pkg + "/in.sanghi.ride.Home")
 
-    def control(text, tap=False, field=False):
+    def control(text, tap=False, field=False, retry_join=False):
         for attempt in range(8):
             adb("shell", "uiautomator", "dump", "/data/local/tmp/activation.xml")
             nodes = list(ET.fromstring(adb("shell", "cat", "/data/local/tmp/activation.xml")).iter("node"))
@@ -68,7 +68,7 @@ def exercise(serial, tls_dir):
                     continue
             bounds = next((n.get("bounds") for n in nodes if (n.get("class") == "android.widget.EditText" if field else text.casefold() in (n.get("text", "").casefold(), n.get("content-desc", "").casefold()))
                            and n.get("enabled") == "true" and (not tap or n.get("clickable") == "true")), None)
-            if field and attempt in (2, 5) and "Join a family" in labels and bounds is None:
+            if (field or retry_join) and attempt in (2, 5) and "Join a family" in labels and bounds is None:
                 # A cold emulator can expose the home layout before its first tap is dispatched.
                 control("Join a family", tap=True)
             if bounds:
@@ -93,7 +93,7 @@ def exercise(serial, tls_dir):
             adb("shell", "wm", "dismiss-keyguard")
             open_home()
             control("Join a family", tap=True)
-            control("Scan QR code")
+            control("Scan QR code", retry_join=True)
             control("Pairing code", tap=True, field=True)
             adb("shell", "input", "text", "AAAAAAAAAAAA")
             adb("shell", "input", "keyevent", "KEYCODE_BACK")

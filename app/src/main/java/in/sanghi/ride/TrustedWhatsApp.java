@@ -135,6 +135,34 @@ final class TrustedWhatsApp {
       return;
     }
     if (!correctChat(root, p)) return;
+    List<Bubble> bubbles = visibleBubbles(context, root);
+    int sent = -1;
+    for (int i=0; i<bubbles.size(); i++) if (bubbles.get(i).outgoing && body.equals(bubbles.get(i).text)) sent = i;
+    if (sent < 0) return;
+    if (state.equals("checking_send")) {
+      p.edit().putString("state", "waiting").apply();
+      FamilyEvent.record(context, "message", "trusted_sent");
+    }
+    for (int i = bubbles.size() - 1; i > sent; i--) {
+      var next = bubbles.get(i);
+      if (next.outgoing || next.text.isBlank()) continue;
+      String answer = next.text.length() > 500 ? next.text.substring(0,500) : next.text;
+      FamilyEvent.record(context, "message", "trusted_reply");
+      p.edit().putString("state", classify(answer)).putString("reply", answer).commit();
+      return;
+    }
+  }
+
+  static String latestIncoming(Context context, AccessibilityNodeInfo root) {
+    var bubbles = visibleBubbles(context, root);
+    for (int i = bubbles.size() - 1; i >= 0; i--) {
+      var bubble = bubbles.get(i);
+      if (!bubble.outgoing) return bubble.text;
+    }
+    return "";
+  }
+
+  private static List<Bubble> visibleBubbles(Context context, AccessibilityNodeInfo root) {
     List<Bubble> bubbles = new ArrayList<>();
     for (var node : root.findAccessibilityNodeInfosByViewId(PACKAGE + ":id/message_text")) {
       if (!node.isVisibleToUser()) continue;
@@ -161,21 +189,7 @@ final class TrustedWhatsApp {
         row = row.getParent();
       }
     }
-    int sent = -1;
-    for (int i=0; i<bubbles.size(); i++) if (bubbles.get(i).outgoing && body.equals(bubbles.get(i).text)) sent = i;
-    if (sent < 0) return;
-    if (state.equals("checking_send")) {
-      p.edit().putString("state", "waiting").apply();
-      FamilyEvent.record(context, "message", "trusted_sent");
-    }
-    for (int i = bubbles.size() - 1; i > sent; i--) {
-      var next = bubbles.get(i);
-      if (next.outgoing || next.text.isBlank()) continue;
-      String answer = next.text.length() > 500 ? next.text.substring(0,500) : next.text;
-      FamilyEvent.record(context, "message", "trusted_reply");
-      p.edit().putString("state", classify(answer)).putString("reply", answer).commit();
-      return;
-    }
+    return bubbles;
   }
 
   private static final class Bubble {

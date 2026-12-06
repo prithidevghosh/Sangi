@@ -42,6 +42,21 @@ class FamilyDeviceAccess(unittest.TestCase):
         self.assertEqual(rows[0].to_dict()["app"], "Uber")
         self.assertEqual(rows[0].to_dict()["action"], "ride_assigned")
         self.assertEqual(client.post("/v1/family/activity", json={**event, "action":"message_check"}).status_code, 422)
+        fraud = {**event, "id": str(uuid4()), "kind": "message", "action": "whatsapp_fraud",
+                 "fraud_signal": "requests_secret"}
+        self.assertEqual(another.post("/v1/family/activity", json=fraud).status_code, 409)
+        self.assertEqual(client.post("/v1/family/activity", json=fraud).status_code, 503)
+        alert = member.collection("activity").document(fraud["id"])
+        self.assertEqual(alert.get().get("sms"), "awaiting_registered_number")
+        db.collection("sangi_family_alert_contacts").document(family.id).set({"phone": "+919000000000"})
+        for _ in range(2):
+            self.assertEqual(client.post("/v1/family/activity", json=fraud).status_code, 200)
+        self.assertEqual(alert.get().get("sms"), "queued")
+        sms = db.collection("sangi_family_sms").document(pilot.digest(alert.path)).get().to_dict()
+        self.assertIn("private login or payment code", sms["body"])
+        self.assertEqual(client.post("/v1/family/activity", json={**fraud, "fraud_signal": "any text"}).status_code, 422)
+        self.assertEqual(sms["to"], "+919000000000")
+        self.assertEqual(set(sms), {"to", "body"})
         self.assertEqual(client.delete("/v1/family/device").status_code, 200)
         self.assertFalse(db.collection("sangi_leases").document(device).get().exists)
         self.assertEqual(client.post("/v1/voice/sessions").status_code, 403)

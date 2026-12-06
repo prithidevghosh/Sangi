@@ -23,8 +23,12 @@ final class MessageSignals {
   private static final Pattern ENTER = pattern("\\b(?:enter|type|input|key in|submit|share)\\b|दर्ज|डाल|দিন|লিখুন|daalo");
   private static final Pattern PRIZE = pattern("\\b(?:prize|lottery|jackpot|winnings)\\b|इनाम|लॉटरी|পুরস্কার|লটারি");
   private static final Pattern ADVANCE_FEE = pattern("\\b(?:pay|transfer|deposit|send)\\b.{0,45}\\b(?:fee|charge|deposit|tax)\\b|शुल्क (?:दें|भेज)|ফি (?:দিন|পাঠান)");
-  private static final Pattern SERVICE = pattern("account|\\bkyc\\b|electricity|\\bsim\\b|पैन कार्ड|बिजली|खाता|সিম|অ্যাকাউন্ট");
+  private static final Pattern SERVICE = pattern("account|\\bkyc\\b|case|electricity|\\bsim\\b|पैन कार्ड|बिजली|खाता|সিম|অ্যাকাউন্ট");
   private static final Pattern THREAT = pattern("suspend|clos(?:e|ure)|disconn|block|deactivat|cut off|बंद|ब्लॉक|বিচ্ছিন্ন|বন্ধ");
+  // Tie expiry to the threatened service. A login code's own expiry is routine.
+  private static final Pattern SERVICE_EXPIRY = pattern(
+      "(?:account|case|kyc|sim)\\s+(?:(?:will|would|has|is|be|soon|about to)\\s+){0,3}expir"
+      + "|(?:खाता|केवाईसी|केस).{0,12}समाप्त|(?:অ্যাকাউন্ট|কেওয়াইসি).{0,12}মেয়াদ শেষ");
   private static final Pattern CALLBACK = pattern("call (?:us|now|this number)|contact (?:this|the following) number|इस नंबर पर|এই নম্বরে");
   private static final Pattern URGENT = pattern("immediately|urgent|within .{0,12}minutes|right now|तुरंत|अभी|এখনই");
   private static final Pattern PAYMENT = pattern("(?:send|transfer|pay) (?:me |us |the )?(?:money|amount|₹|rs\\b|inr\\b)|पैसे (?:भेज|ट्रांसफर)|টাকা পাঠা");
@@ -54,21 +58,24 @@ final class MessageSignals {
     boolean link = LINK.matcher(text).find();
     boolean threat = false;
     boolean callback = false;
+    boolean enterCode = false;
     boolean prize = false;
     boolean fee = false;
     for (String clause : clauses) {
       if (CODE.matcher(clause).find()) signals.add("otp_notice");
       if (CODE.matcher(clause).find() && affirmative(DISCLOSE, clause)) signals.add("requests_secret");
+      if (CODE.matcher(clause).find() && affirmative(ENTER, clause)) enterCode = true;
       if (REMOTE.matcher(clause).find() && affirmative(INSTALL, clause)) signals.add("remote_access");
       if (UPI_PIN.matcher(clause).find() && RECEIVE.matcher(clause).find() && affirmative(ENTER, clause))
         signals.add("pin_to_receive");
-      if (SERVICE.matcher(clause).find() && affirmative(THREAT, clause)) threat = true;
+      if (SERVICE.matcher(clause).find() && affirmative(THREAT, clause) || affirmative(SERVICE_EXPIRY, clause)) threat = true;
       if (CALLBACK.matcher(clause).find()) callback = true;
       if (PRIZE.matcher(clause).find()) prize = true;
       if (affirmative(ADVANCE_FEE, clause)) fee = true;
       if (URGENT.matcher(clause).find() && affirmative(PAYMENT, clause)) signals.add("urgent_payment");
       if (PROMOTION.matcher(clause).find()) signals.add("promotion");
     }
+    if (enterCode && threat) signals.add("requests_secret");
     if (threat && (link || callback)) signals.add("threat_and_link");
     if (prize && fee) signals.add("prize_fee");
     if (link) signals.add("link");

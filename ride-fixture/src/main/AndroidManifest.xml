@@ -5,4 +5,6 @@
 </activity><activity android:name=".WhatsAppFixture" android:exported="true">
   <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
   <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><data android:scheme="https" android:host="wa.me"/></intent-filter>
+</activity><activity android:name=".SpeechFixture" android:exported="true">
+<intent-filter><action android:name="android.speech.action.RECOGNIZE_SPEECH"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
 </activity><activity android:name=".FocusInterruption" android:exported="true"/></application></manifest>

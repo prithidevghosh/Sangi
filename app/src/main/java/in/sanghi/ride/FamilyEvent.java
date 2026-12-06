@@ -19,10 +19,14 @@ public final class FamilyEvent extends Worker {
   }
 
   static void record(Context context, String kind, String action, boolean verified) {
+    record(context, kind, action, verified, null);
+  }
+
+  static void record(Context context, String kind, String action, boolean verified, String fraudSignal) {
     String member = context.getSharedPreferences("family", 0).getString("member", "");
     if (member.isEmpty()) return;
     Data data = new Data.Builder().putString("member", member).putString("kind", kind)
-        .putString("action", action).putBoolean("verified", verified)
+        .putString("fraud_signal", fraudSignal).putString("action", action).putBoolean("verified", verified)
         .putLong("at", System.currentTimeMillis() / 1000).build();
     WorkManager.getInstance(context).enqueue(new OneTimeWorkRequest.Builder(FamilyEvent.class)
         .setInputData(data).setConstraints(new Constraints.Builder()
@@ -38,6 +42,7 @@ public final class FamilyEvent extends Worker {
       JSONObject event = new JSONObject().put("member", member)
           .put("at", data.getLong("at", 0)).put("kind", data.getString("kind")).put("id", getId().toString());
       if (data.getString("action") != null) event.put("action", data.getString("action")).put("verified", data.getBoolean("verified", true));
+      if (data.getString("fraud_signal") != null) event.put("fraud_signal", data.getString("fraud_signal"));
       Backend.request("POST", "/v1/family/activity", event);
       return Result.success();
     } catch (Backend.ResponseError e) {
