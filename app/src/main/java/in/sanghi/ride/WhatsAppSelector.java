@@ -65,20 +65,38 @@ final class WhatsAppSelector {
     close();
     chatWindow = root.getWindowId();
     title = current;
-    var button = new Button(service);
-    button.setAllCaps(false);
-    button.setText("Ask Sangi");
-    button.setOnClickListener(v -> select());
+    var button = new ImageButton(service);
+    var circle = new android.graphics.drawable.GradientDrawable();
+    circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+    circle.setColor(0xff273679);
+    int inset = dp(13);
+    button.setPadding(inset, inset, inset, inset);
+    button.setBackground(circle);
+    button.setImageResource(R.drawable.dial_microphone);
+    button.setContentDescription("Ask Sangi about the latest incoming message. Hold to choose a message.");
+    button.setOnLongClickListener(v -> select());
+    button.setOnClickListener(v -> {
+      var fresh = service.foregroundRoot(TrustedWhatsApp.PACKAGE);
+      if (fresh == null || fresh.getWindowId() != chatWindow || !chat(fresh).equals(title)) { refresh(); return; }
+      String incoming = TrustedWhatsApp.latestIncoming(service, fresh);
+      if (incoming.isBlank() || incoming.length() > 12000) { select(); return; }
+      close();
+      service.startActivity(new Intent(service, WhatsAppAssessment.class)
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("selected", incoming).putExtra("voice_check", true));
+    });
     show(button, false);
   }
 
+  private int dp(int size) { return Math.round(size * service.getResources().getDisplayMetrics().density); }
+
   private void show(View view, boolean full) {
-    int size = full ? -1 : -2;
+    int size = full ? -1 : dp(56);
     var params = new WindowManager.LayoutParams(size, size,
         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
     params.setTitle(full ? "Sangi message selection" : "Ask Sangi shortcut");
     params.gravity = full ? Gravity.FILL : Gravity.END | Gravity.CENTER_VERTICAL;
+    if (!full) params.x = dp(6);
     overlay = view;
     windows.addView(view, params);
     // Dismiss when focus leaves this chat without subscribing to other apps’ text events.

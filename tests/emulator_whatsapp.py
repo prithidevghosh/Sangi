@@ -61,13 +61,17 @@ def run(serial, live_gemini=False):
     if live_gemini:
         cases.insert(0, ("Scan this payment QR to receive your refund.", "Strong scam warning"))
     shell("am","start","-W","-n",fixture+"/.WhatsAppFixture")
+    x,y,r,b = overlay_bounds("Ask Sangi shortcut")
+    shell("input","tap",str((x+r)//2),str((y+b)//2))
+    find("Strong scam warning")
+    find("Done",True)
     for message,title in cases:
         # uiautomator dumps the focused app window. Capture bubble coordinates before
         # asking Android for all accessibility windows (including the Sangi overlay).
         bubble=find(message)
         shortcut = overlay_bounds("Ask Sangi shortcut")
         x, y, r, b = shortcut
-        shell("input","tap",str((x+r)//2),str((y+b)//2))
+        shell("input","swipe",str((x+r)//2),str((y+b)//2),str((x+r)//2),str((y+b)//2),"750")
         overlay_bounds("Sangi message selection")
         tap(bubble)
         # Starting uiautomator suppresses the service and destroys its selection layer.

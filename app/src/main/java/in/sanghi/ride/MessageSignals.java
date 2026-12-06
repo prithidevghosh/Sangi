@@ -23,8 +23,8 @@ final class MessageSignals {
   private static final Pattern ENTER = pattern("\\b(?:enter|type|input|key in|submit|share)\\b|दर्ज|डाल|দিন|লিখুন|daalo");
   private static final Pattern PRIZE = pattern("\\b(?:prize|lottery|jackpot|winnings)\\b|इनाम|लॉटरी|পুরস্কার|লটারি");
   private static final Pattern ADVANCE_FEE = pattern("\\b(?:pay|transfer|deposit|send)\\b.{0,45}\\b(?:fee|charge|deposit|tax)\\b|शुल्क (?:दें|भेज)|ফি (?:দিন|পাঠান)");
-  private static final Pattern SERVICE = pattern("account|\\bkyc\\b|electricity|\\bsim\\b|पैन कार्ड|बिजली|खाता|সিম|অ্যাকাউন্ট");
-  private static final Pattern THREAT = pattern("suspend|clos(?:e|ure)|disconn|block|deactivat|cut off|बंद|ब्लॉक|বিচ্ছিন্ন|বন্ধ");
+  private static final Pattern SERVICE = pattern("account|\\bkyc\\b|case|electricity|\\bsim\\b|पैन कार्ड|बिजली|खाता|সিম|অ্যাকাউন্ট");
+  private static final Pattern THREAT = pattern("expir|समाप्त|মেয়াদ শেষ|suspend|clos(?:e|ure)|disconn|block|deactivat|cut off|बंद|ब्लॉक|বিচ্ছিন্ন|বন্ধ");
   private static final Pattern CALLBACK = pattern("call (?:us|now|this number)|contact (?:this|the following) number|इस नंबर पर|এই নম্বরে");
   private static final Pattern URGENT = pattern("immediately|urgent|within .{0,12}minutes|right now|तुरंत|अभी|এখনই");
   private static final Pattern PAYMENT = pattern("(?:send|transfer|pay) (?:me |us |the )?(?:money|amount|₹|rs\\b|inr\\b)|पैसे (?:भेज|ट्रांसफर)|টাকা পাঠা");
@@ -54,11 +54,13 @@ final class MessageSignals {
     boolean link = LINK.matcher(text).find();
     boolean threat = false;
     boolean callback = false;
+    boolean enterCode = false;
     boolean prize = false;
     boolean fee = false;
     for (String clause : clauses) {
       if (CODE.matcher(clause).find()) signals.add("otp_notice");
       if (CODE.matcher(clause).find() && affirmative(DISCLOSE, clause)) signals.add("requests_secret");
+      if (CODE.matcher(clause).find() && affirmative(ENTER, clause)) enterCode = true;
       if (REMOTE.matcher(clause).find() && affirmative(INSTALL, clause)) signals.add("remote_access");
       if (UPI_PIN.matcher(clause).find() && RECEIVE.matcher(clause).find() && affirmative(ENTER, clause))
         signals.add("pin_to_receive");
@@ -69,6 +71,7 @@ final class MessageSignals {
       if (URGENT.matcher(clause).find() && affirmative(PAYMENT, clause)) signals.add("urgent_payment");
       if (PROMOTION.matcher(clause).find()) signals.add("promotion");
     }
+    if (enterCode && threat) signals.add("requests_secret");
     if (threat && (link || callback)) signals.add("threat_and_link");
     if (prize && fee) signals.add("prize_fee");
     if (link) signals.add("link");

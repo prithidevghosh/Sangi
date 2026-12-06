@@ -13,6 +13,7 @@ public final class WhatsAppAssessment extends Activity {
   private String selected;
   private LinearLayout page;
   private TextToSpeech speech;
+  private android.media.MediaPlayer warning;
   private boolean ready;
   private boolean active;
   private String pendingSpeech;
@@ -22,13 +23,14 @@ public final class WhatsAppAssessment extends Activity {
     if (!FamilySharing.require(this)) { finish(); return; }
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     selected = getIntent().getStringExtra("selected");
+    boolean voiceCheck = getIntent().getBooleanExtra("voice_check", false);
     setIntent(new Intent());
     if (selected == null || selected.isBlank() || selected.length() > 12000) { finish(); return; }
     speech = new TextToSpeech(this, code -> {
       if (isDestroyed() || code != TextToSpeech.SUCCESS || speech == null || speech.getVoices() == null) return;
       for (var voice : speech.getVoices()) {
         if ("en".equals(voice.getLocale().getLanguage()) && !voice.isNetworkConnectionRequired()
-            && !voice.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) {
+            && (voice.getFeatures() == null || !voice.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))) {
           ready = speech.setVoice(voice) == TextToSpeech.SUCCESS;
           break;
         }
@@ -42,7 +44,35 @@ public final class WhatsAppAssessment extends Activity {
     label("Check with Gemini sends this selected text with numbers and links masked. You can also check on this phone.", 18);
     button("Check with Gemini", () -> assess(true));
     button("Check on this phone", () -> assess(false));
+    if (voiceCheck) button("Ask by voice again", this::listen);
     button("Cancel", this::finish);
+    if (voiceCheck) listen();
+  }
+
+  private void listen() {
+    var intent = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+    if (TrustedWhatsApp.PACKAGE.equals("in.sanghi.fixture")) intent.setPackage(TrustedWhatsApp.PACKAGE);
+    intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+        android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+    intent.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Ask Sangi: Is this message real or a scam?");
+    try { startActivityForResult(intent, 41); }
+    catch (android.content.ActivityNotFoundException error) {
+      label("Voice input is unavailable. Tap Check with Gemini to continue.", 18);
+    }
+  }
+
+  static boolean wantsCheck(String words) {
+    String command = words.toLowerCase(java.util.Locale.ROOT);
+    if (command.matches(".*(cancel|never mind|don't check|do not check|मत जाँच|मत जांच).*")) return false;
+    return command.matches(".*(\\b(check|scam|fraud|real|fake|genuine|safe|trust(ed|worthy)?)\\b|फ्रॉड|फ्राड|स्कैम|असली|नकली|धोखा|सही है|जाँच|जांच|चेक|আসল|নকল|প্রতারণা|যাচাই).*");
+  }
+
+  @Override protected void onActivityResult(int request, int code, Intent data) {
+    super.onActivityResult(request, code, data);
+    if (request != 41 || code != RESULT_OK || data == null) return;
+    var words = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+    if (words != null && !words.isEmpty() && wantsCheck(words.get(0))) assess(true);
+    else label("To check this message, ask “Is this a scam?” or tap Check with Gemini.", 18);
   }
 
   static String redact(String input) {
@@ -85,7 +115,8 @@ public final class WhatsAppAssessment extends Activity {
   }
 
   private void result(JSONObject row, String source) {
-    FamilyEvent.record(this, "message", "whatsapp_review");
+    boolean fraud = "high_risk".equals(row.optString("level"));
+    FamilyEvent.record(this, "message", fraud ? "whatsapp_fraud" : "whatsapp_review");
     screen();
     label(row.optString("title"), 28);
     label(row.optString("reason"), 20);
@@ -94,7 +125,8 @@ public final class WhatsAppAssessment extends Activity {
     label(row.optString("next"), 20);
     label(source + " Sender identity is unverified.", 16);
     String advice = row.optString("title") + ". " + row.optString("reason") + " " + row.optString("next");
-    button("Hear this advice", () -> speak(advice));
+    String spoken = fraud ? "This looks like fraud. Stop here. Do not reply or follow their instructions. " + row.optString("reason") : advice;
+    button("Hear this advice", () -> speak(spoken));
     if (row.optBoolean("ask_contact", !"high_risk".equals(row.optString("level")))) {
       String name = TrustedWhatsApp.prefs(this).getString("name", "");
       String question = switch (row.optString("signal")) {
@@ -106,13 +138,21 @@ public final class WhatsAppAssessment extends Activity {
           startActivity(TrustedContactActivity.intent(this, question)));
     }
     button("Done", this::finish);
-    speak(advice);
+    speak(spoken);
   }
 
   private void speak(String words) {
     pendingSpeech = words;
     var audio = getSystemService(android.media.AudioManager.class);
-    if (active && ready && audio.getMode() == android.media.AudioManager.MODE_NORMAL) {
+    if (!active || audio.getMode() != android.media.AudioManager.MODE_NORMAL) return;
+    if (!ready && words.startsWith("This looks like fraud.")) {
+      if (warning == null) warning = android.media.MediaPlayer.create(this, R.raw.whatsapp_fraud_warning);
+      if (warning != null) {
+        warning.seekTo(0);
+        warning.start();
+        pendingSpeech = null;
+      }
+    } else if (ready) {
       speech.speak(words, TextToSpeech.QUEUE_FLUSH, null, "whatsapp-check");
       pendingSpeech = null;
     }
@@ -135,7 +175,7 @@ public final class WhatsAppAssessment extends Activity {
     var b = new Button(this); b.setText(s); b.setAllCaps(false);
     b.setOnClickListener(v -> r.run()); page.addView(b);
   }
-  @Override protected void onResume() { super.onResume(); active = true; }
-  @Override protected void onPause() { active=false; pendingSpeech=null; if (speech!=null) speech.stop(); super.onPause(); }
+  @Override protected void onResume() { super.onResume(); active = true; if (pendingSpeech != null) speak(pendingSpeech); }
+  @Override protected void onPause() { active=false; pendingSpeech=null; if (warning != null) { warning.release(); warning = null; } if (speech!=null) speech.stop(); super.onPause(); }
   @Override protected void onDestroy() { if(speech!=null) speech.shutdown(); super.onDestroy(); }
 }
