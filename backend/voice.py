@@ -17,7 +17,7 @@ SETUP = json.loads(Path(__file__).with_name("gemini_setup.json").read_text())
 
 TRACE_FIELDS = {
     "address", "pickup", "destination", "number", "options", "vehicle", "fare",
-    "products", "pickupRequired", "state", "message", "ok", "noTap", "changedFare",
+    "canListFares", "fare_only", "fares", "products", "pickupRequired", "state", "message", "ok", "noTap", "changedFare",
     "forcePickup", "use_current_pickup", "available", "instruction", "city", "timezone", "country_code", "region",
 }
 

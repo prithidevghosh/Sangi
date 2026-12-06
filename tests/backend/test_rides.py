@@ -83,6 +83,51 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["vehicle"], "Uber Moto")
 
+    async def test_price_comparison_refreshes_fares_and_revokes_old_booking_ticket(self):
+        trip = "Museum"
+        prices = {"Auto": "₹125", "Uber Moto": "₹74", "Go Sedan": "₹280"}
+        async def device(command, args):
+            self.actions.append(command)
+            if command == "select":
+                return {"ok": True, "products": ["Auto"], "canListFares": True}
+            if command == "list_fares":
+                return {"ok": True, "destination": trip, "pickup": "Park gate", "fares": prices.copy()}
+            self.assertEqual(command, "quote")
+            self.assertEqual(args["vehicle"], "Go Sedan")
+            return {"ok": True, **args, "pickup": "Park gate", "fare": prices["Go Sedan"]}
+
+        self.ride.execute = device
+        self.ride.fare_only = True
+        self.ride.options = [trip]
+        dest = self.ride.ask("choose_destination")
+        self.ride.reply, self.ride.armed = "हाँ", True
+        menu = await self.ride.handle("confirm_destination", {"ticket": dest["ticket"], "number": 1})
+        self.assertEqual(menu["fares"], prices)
+        self.assertEqual(self.actions, ["select", "list_fares"])
+        self.ride.reply, self.ride.armed = "sedan please", True
+        review = await self.ride.handle("choose_ride_vehicle", {"ticket": menu["ticket"], "vehicle": "sedan"})
+        self.assertEqual(review["vehicle"], "Go Sedan")
+        prices["Uber Moto"] = "₹82"
+        refreshed = await self.ride.handle("list_ride_fares", {})
+        self.assertEqual(refreshed["fares"]["Uber Moto"], "₹82")
+        self.ride.reply, self.ride.armed = "yes", True
+        denied = await self.ride.handle("book_ride", {"ticket": review["ticket"]})
+        self.assertFalse(denied["ok"])
+        self.assertNotIn("submit", self.actions)
+
+    async def test_unlisted_vehicle_never_substitutes_auto(self):
+        async def device(command, args):
+            self.assertEqual(command, "list_fares")
+            return {"ok": True, "destination": "Museum", "pickup": "Gate", "fares": {"Auto": "₹100"}}
+        self.ride.execute = device
+        self.ride.trip_destination = "Museum"
+        self.ride.fares = {"Auto": "₹100"}
+        menu = self.ride.ask("choose_vehicle")
+        self.ride.reply, self.ride.armed = "bike", True
+        refreshed = await self.ride.handle("choose_ride_vehicle", {"ticket": menu["ticket"], "vehicle": "bike"})
+        self.assertEqual(refreshed["state"], "choose_vehicle")
+        self.assertEqual(refreshed["fares"], {"Auto": "₹100"})
+
     async def test_spoken_pickup_resumes_destination_and_checks_pickup_at_fare(self):
         actions = []
         address = "Station · East gate"

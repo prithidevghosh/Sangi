@@ -46,6 +46,26 @@ def error(message, **fields):
     return {"ok": False, "message": message, **fields}
 
 
+def match_product(request, offers):
+    if not isinstance(request, str):
+        return None
+
+    def key(name):
+        return normalize(name).replace(" ", "").removeprefix("uber")
+
+    wanted = key(request)
+    exact = [name for name in offers if key(name) == wanted]
+    if len(exact) == 1:
+        return exact[0]
+    categories = ({"bike", "moto", "motorcycle", "motorbike"}, {"sedan", "gosedan"})
+    for names in categories:
+        if wanted in names:
+            matching = [name for name in offers if key(name) in names]
+            if len(matching) == 1:
+                return matching[0]
+    return None
+
+
 class Ride:
     def __init__(self, device, store, execute):
         self.device, self.store, self.execute = device, store, execute
@@ -55,6 +75,9 @@ class Ride:
         self.options = []
         self.destination_query = self.confirmed_pickup = ""
         self.vehicle = ""
+        self.fare_only = self.can_list_fares = False
+        self.trip_destination = ""
+        self.fares = {}
         self.quote = {}
         self.expires = 0
 
@@ -129,7 +152,60 @@ class Ride:
             return error("Update Sangi on this phone to use current-location pickup.")
         return self.choices(result, "destination")
 
+    async def read_fares(self):
+        self.reset()  # A price inquiry invalidates any earlier booking approval.
+        self.fares = {}
+        seen = await self.execute("list_fares", {"destination": self.trip_destination})
+        if not seen.get("ok"):
+            return seen
+        fares = seen.get("fares")
+        pickup = seen.get("pickup")
+        if (seen.get("destination") != self.trip_destination or not isinstance(pickup, str)
+            or not pickup.strip() or not isinstance(fares, dict) or not labels(list(fares), 64)
+            or not all(valid_fare(fare) for fare in fares.values())
+            or not self.matches_pickup(pickup)):
+            return error("I could not verify these fares for the requested trip.")
+        self.fares = fares
+        return {**self.ask("choose_vehicle"), "fares": fares, "pickup": pickup,
+                "destination": self.trip_destination,
+                "instruction": "Answer the price question using the matching Uber labels and amounts. For a missing option, say its price was not visible for this trip. To select a vehicle, wait for the rider to name one."}
+
+    def matches_pickup(self, pickup):
+        return not self.confirmed_pickup or normalize(pickup) in {
+            normalize(self.confirmed_pickup), normalize(self.confirmed_pickup.split(" · ")[0])
+        }
+
+    async def review_product(self, product):
+        seen = await self.execute(
+            "quote", {"vehicle": product, "destination": self.trip_destination}
+        )
+        if not seen.get("ok"):
+            return seen
+        if (
+            seen.get("vehicle") != product
+            or seen.get("destination") != self.trip_destination
+            or not isinstance(seen.get("pickup"), str)
+            or not seen["pickup"].strip()
+            or not self.matches_pickup(seen["pickup"])
+            or not valid_fare(seen.get("fare"))
+        ):
+            return error(
+                "Could not verify the entire quote. Review the trip again."
+            )
+        self.quote = {
+            k: seen[k] for k in ("pickup", "destination", "vehicle", "fare")
+        }
+        return {
+            **self.ask("review"),
+            **self.quote,
+            "instruction": "Read the pickup, destination, vehicle and fare. Wait for a fresh yes.",
+        }
+
     async def handle(self, name, args):
+        if name == "list_ride_fares":
+            if self.state not in {"choose_vehicle", "review"} or not self.can_list_fares:
+                return error("Ask for a destination and search it with fare_only enabled to check this trip’s fares.")
+            return await self.read_fares()
         if name == "ride_status":
             return await self.execute("status", {})
         if name == "stop_task":
@@ -154,6 +230,7 @@ class Ride:
             if not isinstance(address, str) or not 2 <= len(address.strip()) <= 220:
                 return error("Ask for a more specific address.")
             self.reset()
+            self.fare_only = args.get("fare_only") is True
             self.vehicle = str(args.get("vehicle", "")).strip()
             self.destination_query = address.strip()
             self.confirmed_pickup = ""
@@ -162,6 +239,7 @@ class Ride:
             "search_pickup": "choose_pickup" if self.state == "choose_pickup" else "need_pickup",
             "confirm_pickup": "choose_pickup",
             "confirm_destination": "choose_destination",
+            "choose_ride_vehicle": "choose_vehicle",
             "book_ride": "review",
         }.get(name)
         if (
@@ -193,6 +271,12 @@ class Ride:
             return error("The rider declined. Stop the request.")
         self.reply = ""
         self.armed = False
+        if name == "choose_ride_vehicle":
+            product = match_product(args.get("vehicle"), self.fares)
+            if not product:
+                return await self.read_fares()
+            self.reset()
+            return await self.review_product(product)
         if name == "search_pickup":
             if args.get("use_current_pickup") is True:
                 return await self.pickup_matches(current=True)
@@ -221,42 +305,22 @@ class Ride:
             if not labels(offers, 32):
                 return error("Uber did not show identifiable ride options.")
 
-            def key(p):
-                product = normalize(p).replace(" ", "").removeprefix("uber")
-                return "moto" if product in {"bike", "motorbike", "motorcycle"} else product
-
-            preferred = key(self.vehicle or "Uber Go")
-            product = next((p for p in offers if key(p) == preferred), None)
-            if not product and not self.vehicle and offers:
-                product = offers[0]
-            if not product:
-                return error("The requested vehicle is unavailable.", available=offers)
-            seen = await self.execute(
-                "quote", {"vehicle": product, "destination": chosen}
-            )
-            if not seen.get("ok"):
-                return seen
-            if (
-                seen.get("vehicle") != product
-                or seen.get("destination") != chosen
-                or not isinstance(seen.get("pickup"), str)
-                or not seen["pickup"].strip()
-                or (self.confirmed_pickup and normalize(seen["pickup"]) not in {
-                    normalize(self.confirmed_pickup), normalize(self.confirmed_pickup.split(" · ")[0])
-                })
-                or not valid_fare(seen.get("fare"))
-            ):
-                return error(
-                    "Could not verify the entire quote. Review the trip again."
-                )
-            self.quote = {
-                k: seen[k] for k in ("pickup", "destination", "vehicle", "fare")
-            }
-            return {
-                **self.ask("review"),
-                **self.quote,
-                "instruction": "Read the pickup, destination, vehicle and fare. Wait for a fresh yes.",
-            }
+            self.trip_destination = chosen
+            self.can_list_fares = seen.get("canListFares") is True
+            self.fares = {}
+            if self.can_list_fares:
+                menu = await self.read_fares()
+                if not menu.get("ok") or self.fare_only:
+                    return menu
+                offers = list(self.fares)
+            elif self.fare_only:
+                return error("Update Sangi on this phone to compare live fares.")
+            product = match_product(self.vehicle or "Uber Go", offers)
+            if product:
+                return await self.review_product(product)
+            if self.can_list_fares:
+                return menu
+            return error("I could not verify the requested vehicle on this Uber screen.", available=offers)
         if heard not in YES and not (
             self.challenge
             and heard.isdecimal()
