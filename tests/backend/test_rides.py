@@ -72,6 +72,15 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.ride.handle("book_ride", {"ticket": review["ticket"]}))["state"], "searching_driver")
         self.assertEqual(self.actions, ["quote", "submit"])
 
+    async def test_android_review_status_is_a_quote_even_without_an_ok_field(self):
+        from unittest.mock import AsyncMock
+        self.ride.execute = AsyncMock(return_value={"state": "REVIEW", "message": "Auto · ₹165.42"})
+        actual = await self.ride.handle("ride_status", {})
+        self.assertEqual(actual["booking_status"], "not_requested")
+        self.assertFalse(self.ride.armed)
+        self.assertFalse(self.store.pending("alice"))
+        self.ride.execute.assert_awaited_once_with("status", {})
+
     async def test_auto_approval_requires_a_fresh_unambiguous_reply(self):
         from unittest.mock import AsyncMock
         self.ride.execute = AsyncMock(return_value={"ok": True, "state": "searching_driver"})

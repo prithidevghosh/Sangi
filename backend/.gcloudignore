@@ -4,3 +4,5 @@
 !requirements.txt
 !requirements-pilot.txt
 !Dockerfile
+
+!unverified_*.pcm.gz

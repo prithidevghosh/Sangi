@@ -1,0 +1,114 @@
+import asyncio
+import base64
+import json
+import unittest
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from backend.speech_guard import Evidence, inspect_speech
+from backend.voice import VoiceSession
+
+
+class GuardTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.phone = AsyncMock()
+        self.session = VoiceSession(self.phone, "", "token",
+                                    "projects/fixture/locations/us-central1/publishers/google/models/live",
+                                    "fixture", None)
+        self.session.google = AsyncMock()
+        self.quote = {"fare": "₹165.42", "vehicle": "Auto", "ok": True}
+        self.session.evidence.observe("quote", self.quote)
+        self.session.ride.ask("review")
+        self.pcm = b"\x01\x02" * 400
+
+    async def feed(self, *contents):
+        self.session.google.__aiter__.return_value = [json.dumps({"serverContent": c}) for c in contents]
+        await self.session.from_google()
+        if self.session.delivery:
+            await self.session.delivery
+
+    def audio(self):
+        return {"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm;rate=24000",
+                                                        "data": base64.b64encode(self.pcm).decode()}}]}}
+
+    def verdict(self, claim, prompt="none", fare=""):
+        response = MagicMock()
+        answer = {"supported": True, "claim": claim, "approval_prompt": prompt, "spoken_fare": fare}
+        response.json.return_value = {"candidates": [{"content": {"parts": [{"text": json.dumps(answer)}]}}]}
+        return patch("httpx.AsyncClient.post", AsyncMock(return_value=response))
+
+    async def test_realme_false_confirmation_never_reaches_phone_or_arms_ticket(self):
+        await self.feed(self.audio(), {"outputTranscription": {"text": "आपकी ऑटो बुक हो गई है। "}})
+        self.phone.send_json.assert_not_awaited()
+        await self.feed({"outputTranscription": {"text": "आपका कंफर्मेशन नंबर 20 है।"}, "turnComplete": True})
+        self.phone.send_json.assert_not_awaited()
+        self.assertFalse(self.session.ride.armed)
+        self.session.google.send.assert_awaited_once()
+        self.session.cancel_repair_timer()
+
+    async def test_status_followup_without_a_tool_cannot_report_pending_or_an_id(self):
+        for claim in ("requested", "assigned", "identifier"):
+            with self.verdict(claim):
+                await self.feed(self.audio(), {"outputTranscription": {"text": "अभी गाड़ी आ रही है।"}, "turnComplete": True})
+            self.assertFalse(self.session.ride.armed)
+            self.phone.send_json.assert_not_awaited()
+            self.session.cancel_repair_timer()
+            self.session.repairing = False
+
+    async def test_missing_transcript_and_verifier_outage_use_only_the_safe_recording(self):
+        await self.feed(self.audio(), {"turnComplete": True})
+        self.phone.send_json.assert_not_awaited()
+        self.assertTrue(self.session.repairing)
+        self.session.inspect_speech = AsyncMock(side_effect=TimeoutError)
+        await self.feed(self.audio(), {"outputTranscription": {"text": "Booked!"}, "turnComplete": True})
+        frames = [c.args[0] for c in self.phone.send_json.await_args_list]
+        self.assertTrue(frames)
+        self.assertTrue(all(f["type"] == "audio" for f in frames))
+        self.assertNotEqual(b"".join(base64.b64decode(f["data"]) for f in frames), self.pcm)
+        self.assertFalse(self.session.ride.armed)
+
+    async def test_only_spoken_full_price_question_arms_a_payment(self):
+        for prompt, fare, allow, armed in (("none", "", True, False), ("review", "165", False, False),
+                                           ("review", "165.42", True, True)):
+            self.phone.reset_mock()
+            self.session.repairing = False
+            with self.verdict("none", prompt, fare):
+                await self.feed(self.audio(), {"outputTranscription": {"text": "Shall I book the auto?"}, "turnComplete": True})
+            self.assertEqual(bool(self.phone.send_json.await_count), allow)
+            self.assertEqual(self.session.ride.armed, armed)
+            self.session.cancel_repair_timer()
+
+    async def test_timeout_no_tap_request_assignment_and_new_trip_have_distinct_receipts(self):
+        e = self.session.evidence
+        e.dispatch("submit")
+        self.assertEqual(e.status, "unknown")
+        e.observe("submit", {"ok": False, "noTap": True})
+        self.assertEqual(e.status, "not_requested")
+        e.observe("submit", {"ok": True, "state": "final_pickup"})
+        self.assertEqual(e.status, "final_pickup")
+        e.dispatch("confirm_pickup_spot")
+        self.assertEqual(e.status, "unknown")
+        e.observe("confirm_pickup_spot", {"ok": True, "state": "searching_driver"})
+        facts = e.snapshot("idle")
+        for claim, allowed in (("requested", True), ("assigned", False), ("identifier", False)):
+            with self.verdict(claim):
+                self.assertEqual((await inspect_speech(self.session.model, "t", "Uber update", self.pcm, facts))[0], allowed)
+        e.observe("status", {"ok": True, "state": "driver_assigned", "details": {"driver": "Asha", "pin": "1234"}})
+        self.assertEqual((e.status, e.details), ("driver_assigned", {"driver": "Asha"}))
+        e.dispatch("search")
+        self.assertEqual((e.status, e.details), ("unknown", {}))
+        e.observe("status", {"state": "REQUESTED"})
+        self.assertEqual(e.status, "unknown")
+
+    async def test_new_input_discards_partial_audio(self):
+        await self.feed(self.audio(), {"interrupted": True}, {"turnComplete": True})
+        self.assertTrue(all(c.args[0]["type"] != "audio" for c in self.phone.send_json.await_args_list))
+        self.assertFalse(self.session.ride.armed)
+
+    async def test_changed_receipt_while_verifier_runs_cannot_emit_stale_audio(self):
+        async def change(*unused):
+            self.session.evidence.dispatch("submit")
+            return True, "review"
+        self.session.inspect_speech = change
+        await self.feed(self.audio(), {"outputTranscription": {"text": "Book it?"}, "turnComplete": True})
+        self.phone.send_json.assert_not_awaited()
+        self.assertFalse(self.session.ride.armed)

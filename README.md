@@ -36,6 +36,8 @@ flowchart LR
 
 The backend holds the Gemini credential, configures the model and its tools, and manages the ride state. It selects the vehicle from observed offers, issues short-lived approval tickets and records a booking operation before asking the device to submit. Android captures and plays audio, operates Uber and verifies the focused window and exact quote immediately before tapping. Both sides retain a checkpoint when the outcome is uncertain. [API and implementation guide](preparation.md)
 
+Before playback, the backend sends the proposed assistant audio, its transcript and the latest action evidence to a second Vertex model, Gemini 3.1 Flash-Lite on the global endpoint. This adds a verification step and model usage per spoken reply. The backend compares the classified booking claim with the device receipt and checks the exact price for a booking question. A rejected reply gets one spoken correction attempt. If verification remains unavailable, Sangi plays a recorded uncertainty message. Diagnostics distinguish withheld speech from speech delivered to the phone.
+
 ## Hosted Android pilot
 
 The signed ARM64 APK in `dist/Sangi-Pilot.apk` uses Sangi's Cloud Run API in project `sangi-516818`. Give each tester the APK and one unused invite. They install the app, enter the invite once, then grant microphone and Android accessibility access for ride assistance. Uber must be installed and signed in for actual rides. Reinstalling or clearing app data requires a new invitation. The same APK runs against Cloud Run on a local phone or emulator with the Mac backend and Metro stopped.

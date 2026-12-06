@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import gzip
 import json
 import logging
 import re
@@ -12,6 +13,7 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 from .information import current_date, current_weather
 from .rides import Ride, error
+from .speech_guard import Evidence, inspect_speech
 
 SETUP = json.loads(Path(__file__).with_name("gemini_setup.json").read_text())
 
@@ -28,7 +30,7 @@ TRACE_FIELDS = {
     "address", "pickup", "destination", "number", "options", "vehicle", "fare",
     "riderReportsNoRide", "previous_ride_inactive", "pin", "spoken_options", "destination_clarification", "pickup_options", "saved_destination", "destination_search", "question_to_ask",
     "plannerTaps", "editDestination", "alreadyDisplayed", "waitingFor", "pickupKept", "canListFares", "fare_only", "fares", "products", "pickupRequired", "state", "message", "ok", "noTap", "changedFare",
-    "forcePickup", "use_current_pickup", "available", "instruction", "city", "timezone", "country_code", "region",
+    "booking_status", "forcePickup", "use_current_pickup", "available", "instruction", "city", "timezone", "country_code", "region",
 }
 
 def trace_fields(values):
@@ -40,6 +42,13 @@ class VoiceSession:
         self.phone, self.provider, self.token = phone, provider, token
         self.model = model
         self.ride = Ride(device, store, self.command)
+        self.evidence = Evidence()
+        self.inspect_speech = inspect_speech
+        self.audio_buffer = bytearray()
+        self.output_words = ""
+        self.delivery = self.repair_timer = None
+        self.repairing = False
+        self.last_rider_words = ""
         self.pending = {}
         self.completed = {}
         self.worker = None
@@ -65,6 +74,7 @@ class VoiceSession:
             await self.phone.send_json({"type": "diagnostic", "event": event, "detail": detail})
 
     async def command(self, name, args):
+        self.evidence.dispatch(name)
         ident = str(uuid.uuid4())
         result = asyncio.get_running_loop().create_future()
         self.pending[ident] = result
@@ -75,6 +85,7 @@ class VoiceSession:
                 {"type": "command", "id": ident, "action": name, "args": args}
             )
             observed = await asyncio.wait_for(result, 65 if name == "locate_pickup" else 24)
+            self.evidence.observe(name, observed)
             await self.trace("device_result", command=name, commandId=ident,
                              durationMs=round((time.monotonic() - started) * 1000),
                              result=trace_fields(observed))
@@ -180,6 +191,7 @@ class VoiceSession:
                     assigned = True
                     announced.update(changed)
                     update = {"state": state, **changed}
+                self.evidence.tool_result("ride_status", status)
                 await self.trace("ride_update", state=state, fields=list(update))
                 await self.google.send(json.dumps({"realtimeInput": {"text": (
                     "Sangi service update from Uber. Speak this update now, warmly and briefly in the "
@@ -191,6 +203,7 @@ class VoiceSession:
             return
 
     async def respond(self, ident, name, result):
+        self.evidence.tool_result(name, result)
         await self.trace("tool_result", tool=name, callId=ident, state=self.ride.state, result=trace_fields(result))
         await self.google.send(
             json.dumps(
@@ -235,6 +248,72 @@ class VoiceSession:
             # The provider receive pump owns disconnect handling.
             return
 
+    def discard_output(self):
+        self.audio_buffer.clear()
+        self.output_words = ""
+        if self.delivery and not self.delivery.done():
+            self.delivery.cancel()
+
+    def cancel_repair_timer(self):
+        if self.repair_timer:
+            self.repair_timer.cancel()
+            self.repair_timer = None
+
+    async def fallback(self):
+        locale = "hi" if re.search(r"[ऀ-ॿ]", self.last_rider_words) else "en"
+        pcm = gzip.decompress(Path(__file__).with_name("unverified_" + locale + ".pcm.gz").read_bytes())
+        await self.play(pcm)
+        await self.trace("unverified_fallback", language=locale)
+        await self.trace("turn_complete", state=self.ride.state)
+        self.speech_complete.set()
+        self.repairing = False
+
+    async def await_repair(self):
+        await asyncio.sleep(12)
+        self.discard_output()
+        await self.fallback()
+
+    async def play(self, pcm):
+        # The existing Android client accepts 24 kHz mono PCM in a bounded queue.
+        for start in range(0, len(pcm), 12000):
+            await self.phone.send_json({"type": "audio", "data": base64.b64encode(pcm[start:start + 12000]).decode()})
+
+    async def deliver(self, pcm, words, ticket, version):
+        facts = self.evidence.snapshot(self.ride.state)
+        try:
+            async with asyncio.timeout(12):
+                allowed, question = await self.inspect_speech(self.model, self.token, words, pcm, facts)
+        except TimeoutError:
+            allowed, question = False, "none"
+        if version != self.evidence.version or ticket != self.ride.ticket:
+            await self.trace("speech_superseded")
+            return
+        if not allowed:
+            await self.trace("speech_blocked", state=self.evidence.status, withheldTranscript=words)
+            self.ride.prompt_audio = self.ride.armed = False
+            if not self.repairing:
+                self.repairing = True
+                await self.google.send(json.dumps({"realtimeInput": {"text":
+                    "Your last audio was withheld. Give a short, accurate reply in the rider’s language. "
+                    "This is a delivery retry, never rider approval. Do not call tools. Do not mention codes. "
+                    "If a quote is ready ask whether to book it at its exact price, saying both rupees and paise. If no outcome could be "
+                    "verified, say so. Use only these facts: " + json.dumps(facts, ensure_ascii=False)}}))
+                self.cancel_repair_timer()
+                self.repair_timer = asyncio.create_task(self.await_repair())
+                return
+            # Remain audible on repeated rejection or verifier outage. These reviewed
+            # recordings cannot announce a charge, and never arm a confirmation.
+            await self.fallback()
+            return
+        await self.play(pcm)
+        await self.trace("transcript", speaker="sangi", text=words)
+        self.repairing = False
+        paid = self.ride.state in {"review", "final_pickup"}
+        self.ride.armed = bool(ticket) and (not paid or question == self.ride.state)
+        self.ride.reply = ""
+        self.speech_complete.set()
+        await self.trace("turn_complete", state=self.ride.state)
+
     async def from_google(self):
         async for raw in self.google:
             msg = json.loads(raw)
@@ -249,29 +328,39 @@ class VoiceSession:
             if (content.get("inputTranscription", {}).get("text") or content.get("interrupted")
                     or msg.get("toolCall") or msg.get("toolCallCancellation")):
                 self.clear_fare_speech()
-            if content.get("turnComplete"):
-                self.speech_complete.set()
-            self.ride.listen(content)
-            if self.diagnostic_id:
-                for field, who in (("inputTranscription", "rider"), ("outputTranscription", "sangi")):
-                    text = content.get(field, {}).get("text")
-                    if text:
-                        await self.trace("transcript", speaker=who, text=text)
-                if content.get("turnComplete"):
-                    await self.trace("turn_complete", state=self.ride.state)
-                if msg.get("goAway"):
-                    await self.trace("provider_go_away", timeLeft=msg["goAway"].get("timeLeft"))
-            if content.get("inputTranscription"):
+            rider = content.get("inputTranscription", {}).get("text", "")
+            if self.repairing and msg.get("toolCall") and not rider:
+                for fc in msg["toolCall"].get("functionCalls", []):
+                    await self.respond(fc["id"], fc["name"], error("Delivery only. No device action was taken.", busy=True))
+                continue
+            if rider or content.get("interrupted") or msg.get("toolCall") or msg.get("toolCallCancellation"):
+                self.cancel_repair_timer()
+                self.discard_output()
+                self.repairing = False
+            # Only audible, checked output can arm a paid-action ticket.
+            self.ride.listen({k: content[k] for k in ("inputTranscription", "interrupted") if k in content})
+            if rider:
+                self.last_rider_words = (self.last_rider_words + rider)[-180:]
+                await self.trace("transcript", speaker="rider", text=rider)
                 await self.phone.send_json({"type": "activity"})
             if content.get("interrupted"):
                 await self.phone.send_json({"type": "interrupt"})
+            if msg.get("goAway"):
+                await self.trace("provider_go_away", timeLeft=msg["goAway"].get("timeLeft"))
+            self.output_words += content.get("outputTranscription", {}).get("text", "")
             for part in content.get("modelTurn", {}).get("parts", []):
                 blob = part.get("inlineData", {})
                 if blob.get("mimeType", "").startswith("audio/"):
-                    await self.phone.send_json({"type": "audio", "data": blob["data"]})
-                    if self.fare_speech:
-                        self.clear_fare_speech()
-                        await self.trace("fare_audio_sent")
+                    self.audio_buffer.extend(base64.b64decode(blob["data"], validate=True))
+                    self.clear_fare_speech()
+            if content.get("turnComplete") and self.audio_buffer:
+                self.cancel_repair_timer()
+                pcm, words = bytes(self.audio_buffer), self.output_words
+                self.discard_output()
+                self.delivery = asyncio.create_task(self.deliver(
+                    pcm, words, self.ride.ticket, self.evidence.version))
+            elif content.get("turnComplete"):
+                self.output_words = ""
             cancelled = msg.get("toolCallCancellation", {}).get("ids", [])
             for ident in cancelled:
                 self.waiting_calls.pop(ident, None)
@@ -383,6 +472,10 @@ class VoiceSession:
                 for task in done:
                     task.result()
             finally:
+                if self.repair_timer:
+                    pumps.append(self.repair_timer)
+                if self.delivery:
+                    pumps.append(self.delivery)
                 if self.fare_speech:
                     pumps.append(self.fare_speech)
                 if self.worker:

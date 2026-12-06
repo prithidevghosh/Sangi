@@ -356,7 +356,7 @@ class Ride:
                     return self.need_pickup(self.pickup_question["instruction"], self.pickup_question.get("question_to_ask"))
                 return self.pickup_question
             seen = await self.execute("status", {})
-            if (self.state == "review" and seen.get("ok") is True
+            if (self.state == "review" and seen.get("ok") is not False and not self.store.pending(self.device)
                     and str(seen.get("state", "")).lower() == "review"):
                 return {**self.ask("review"), **self.quote, "booking_status": "not_requested",
                         "message": "Uber is showing the quote. I haven’t requested this ride.",

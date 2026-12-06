@@ -243,6 +243,7 @@ async def exercise(ws, case):
         await send(
             {
                 "serverContent": {
+                    "outputTranscription": {"text": "fixture question"},
                     "modelTurn": {
                         "parts": [
                             {
