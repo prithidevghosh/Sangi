@@ -290,8 +290,8 @@ class VoiceSession:
         observed = reply.get("ok") and state in {"searching_driver", "driver_assigned"}
         if (booking_action or name == "ride_status") and observed:
             reply["instruction"] = (
-                "Say only the equivalent of ‘Request sent. Uber is looking for a driver.’ "
-                "For Hindi: ‘रिक्वेस्ट भेज दी है। Uber अभी ड्राइवर ढूँढ रहा है।’ "
+                "Give one short live update in the rider's language: ‘Uber is looking for a driver.’ "
+                "For Hindi: ‘उबर ड्राइवर ढूँढ रहा है।’ "
                 "A driver hasn't accepted yet; avoid wording that says the ride is booked or confirmed."
                 if state == "searching_driver" else
                 "Tell the rider Uber has assigned their ride. Read only the available driver, car, plate and pickup ETA. "
@@ -528,19 +528,17 @@ class VoiceSession:
         protected = ((self.ride.state == "review" and obs.get("action") == "quote")
                      or self.evidence.status in {"final_pickup", "searching_driver", "driver_assigned"})
         candidate = first_phrase(self.output_words, self.audio_buffer)
-        acoustic = False
         if not candidate and protected:
             size = opening_audio(self.audio_buffer)
             if size:
-                candidate = "", size
-                acoustic = True
+                candidate = self.output_words, size
         if not candidate or (not protected and (self.evidence.result.get("ok") is not True
                 or self.ride.state not in CHOICE_STATES)):
             return
         words, self.prefix_size = candidate
         self.prefix_version = (self.evidence.version, self.ride.ticket)
         facts = {**self.evidence.snapshot(self.ride.state), "opening_phrase_only": True}
-        if acoustic:
+        if protected:
             facts["audio_opening"] = True
         pcm = bytes(self.audio_buffer[:self.prefix_size])
         self.prefix_review = asyncio.create_task(self.release_opening(words, pcm, facts, protected))
