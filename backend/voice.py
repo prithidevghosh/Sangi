@@ -14,7 +14,7 @@ import httpx
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 from .information import current_date, current_weather
-from .rides import Ride, error
+from .rides import Ride, error, normalize
 from .readback import first_phrase
 from .reply_mode import BEGIN_REPLY, QUESTIONS, SENSITIVE, generic_ride_language, is_greeting
 from .speech_guard import Evidence, inspect_speech
@@ -76,6 +76,8 @@ class VoiceSession:
         self.rider_trace = ""
         self.safety_turn = False
         self.media_may_be_playing = False
+        self.media_review_epoch = ""
+        self.pending_video_id = None
         self.action_context = False
         self.chat_stream = self.local_question = self.direct_audio = False
         self.request_spoken = False
@@ -108,10 +110,17 @@ class VoiceSession:
     async def command(self, name, args):
         self.action_context = True
         self.chat_stream = False
-        self.evidence.dispatch(name)
+        if name != "quiet_media":
+            self.evidence.dispatch(name)
         previous_media_state = self.media_may_be_playing
         if name == "youtube" and args.get("action") in {"play", "choose", "resume", "next", "previous"}:
             self.media_may_be_playing = True
+            self.media_review_epoch = ""
+        if self.media_may_be_playing and name in {"prepare_new_ride", "open_ride_app", "search",
+                "resume_destination", "quote", "submit", "confirm_pickup_spot", "quiet_media"}:
+            args = {**args, "quietMedia": True}
+            if name in {"submit", "confirm_pickup_spot"}:
+                args["mediaEpoch"] = self.media_review_epoch
         ident = str(uuid.uuid4())
         result = asyncio.get_running_loop().create_future()
         self.pending[ident] = result
@@ -122,12 +131,18 @@ class VoiceSession:
                 {"type": "command", "id": ident, "action": name, "args": args}
             )
             observed = await asyncio.wait_for(result, 65 if name == "locate_pickup" else 24)
+            if args.get("quietMedia") and name in {"quote", "submit", "confirm_pickup_spot", "quiet_media"}:
+                epoch = observed.pop("mediaEpoch", None)
+                self.media_review_epoch = epoch if isinstance(epoch, str) and len(epoch) == 36 else ""
             if name == "youtube":
-                if observed.get("ok") is True and observed.get("state") == "paused":
+                if observed.get("ok") is True and observed.get("state") == "paused" and args.get("action") == "pause":
                     self.media_may_be_playing = False
+                elif observed.get("ok") is True and observed.get("state") == "playing":
+                    self.media_may_be_playing = True
                 elif observed.get("ok") is False and observed.get("reason") in {"accessibility", "unavailable"}:
                     self.media_may_be_playing = previous_media_state
-            self.evidence.observe(name, observed)
+            if name != "quiet_media":
+                self.evidence.observe(name, observed)
             await self.trace("device_result", command=name, commandId=ident,
                              durationMs=round((time.monotonic() - started) * 1000),
                              result=trace_fields(observed))
@@ -200,8 +215,6 @@ class VoiceSession:
                 reply = await self.begin_reply(args)
             elif self.safety_turn and name not in SAFETY_TOOLS and name != "stop_task":
                 reply = error("This is a safety check. Wait for the person to ask for a separate task.")
-            elif self.media_may_be_playing and name in FARE_TOOLS and name != "ride_status":
-                reply = error("Pause YouTube before starting a ride. Ask me to pause the video, then ask for your ride again.")
             elif name in SAFETY_TOOLS:
                 self.ride.reset()
                 self.safety_turn = True
@@ -216,7 +229,11 @@ class VoiceSession:
                     reply = error("Wait for the person to request a video or playback control.")
                 else:
                     self.ride.reset()
-                    reply = await youtube(args, self.command)
+                    self.pending_video_id = ident
+                    try:
+                        reply = await youtube(args, self.command)
+                    finally:
+                        self.pending_video_id = None
             elif name in ("get_current_date", "get_current_weather"):
                 self.ride.reset()
                 if name == "get_current_date":
@@ -224,7 +241,24 @@ class VoiceSession:
                 else:
                     reply = await current_weather(args.get("city"), args.get("country_code"), args.get("region"))
             else:
-                reply = await self.ride.handle(name, args)
+                paid_step = (self.ride.state == "review" and name == "book_ride"
+                             or self.ride.state == "final_pickup" and name in {"confirm_pickup_spot", "book_ride", "confirm_pickup"})
+                if (paid_step and self.media_may_be_playing and not self.media_review_epoch
+                        and self.ride.armed and self.ride.ticket == args.get("ticket")
+                        and self.ride.approves_payment("confirm_pickup_spot" if self.ride.state == "final_pickup" else name,
+                                                      normalize(self.ride.reply))):
+                    # Read-only commands work on older phones. A first quiet check can
+                    # only start a new review; it cannot authenticate an earlier yes.
+                    await self.command("quiet_media", {})
+                    self.ride.armed = False
+                    if self.media_review_epoch:
+                        reply = self.repeat_media_review()
+                    else:
+                        reply = error("I couldn’t verify a quiet payment confirmation on this phone. You can still compare fares or finish the booking in Uber.")
+                else:
+                    reply = await self.ride.handle(name, args)
+                    if reply.get("noTap") is True and reply.get("reviewInterrupted") is True:
+                        reply = self.repeat_media_review()
         except (TimeoutError, KeyError, TypeError, ValueError):
             if name == "youtube" or name in SAFETY_TOOLS:
                 reply = error("I couldn’t verify that on this phone.")
@@ -270,6 +304,13 @@ class VoiceSession:
             pending, waiting_tool = self.waiting_calls.popitem()
             self.completed[pending] = reply
             await self.respond(pending, waiting_tool, reply)
+
+    def repeat_media_review(self):
+        if self.ride.state == "final_pickup":
+            self.ride.ask("final_pickup")
+            return self.ride.final_pickup_prompt()
+        return {**self.ride.ask("review"), **self.ride.quote,
+                "instruction": "Read the current pickup, drop, vehicle and exact fare, then ask for a fresh yes."}
 
     async def speak_request(self, language):
         observation = self.evidence.observation
@@ -626,10 +667,11 @@ class VoiceSession:
                 self.waiting_calls.pop(ident, None)
             if self.worker and not self.worker.done() and self.worker.get_name() in cancelled:
                 await self.trace("tool_cancelled", callId=self.worker.get_name(), state=self.ride.state)
+                was_video = self.worker.get_name() == self.pending_video_id
                 self.worker.cancel()
                 await asyncio.gather(self.worker, return_exceptions=True)
                 self.worker = None
-                keep_route = self.ride.interrupt()
+                keep_route = False if was_video else self.ride.interrupt()
                 await self.phone.send_json({"type": "cancel", "keepFareRoute": keep_route,
                                             "keepPickup": self.ride.state == "resume_destination"})
                 while self.waiting_calls:
@@ -641,6 +683,18 @@ class VoiceSession:
                 self.ride.armed = False
             for fc in calls:
                 ident, name = fc["id"], fc["name"]
+                if (name in {"start_current_pickup", "set_ride_destination", "search_destination"}
+                        and ident not in self.completed and self.ride.reply.strip() and self.worker and not self.worker.done()
+                        and self.worker.get_name() == self.pending_video_id):
+                    # The video command cleared its triggering speech before starting. A
+                    # subsequent utterance may move straight on while YouTube is loading.
+                    previous = self.pending_video_id
+                    self.worker.cancel()
+                    await asyncio.gather(self.worker, return_exceptions=True)
+                    self.worker = None
+                    await self.phone.send_json({"type": "cancel", "keepFareRoute": False, "keepPickup": False})
+                    self.completed[previous] = error("The rider switched to Uber. Continue with the ride.", busy=True)
+                    await self.respond(previous, "youtube", self.completed[previous])
                 if name == "begin_reply" and (len(calls) > 1 or (self.worker and not self.worker.done())):
                     # Routing is advisory. Never let it occupy the action worker
                     # ahead of a YouTube, safety or ride command in the same batch.

@@ -256,7 +256,7 @@ final class LiveSession extends WebSocketListener {
                     new AudioTrack.Builder()
                         .setAudioAttributes(
                             new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setUsage(AudioAttributes.USAGE_ASSISTANT)
                                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                                 .build())
                         .setAudioFormat(
@@ -359,6 +359,7 @@ final class LiveSession extends WebSocketListener {
     if (!closed.compareAndSet(false, true)) return;
     trace.event("session_end", json("reason", endReason, "rideState", flow.stage.name()));
     flow.pause();
+    flow.media.close();
     audioQueue.clear();
     if (ws != null) ws.close(1000, "Session ended");
   }

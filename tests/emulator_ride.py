@@ -26,6 +26,7 @@ SCENARIOS = (
     "youtube_playback",
     "youtube_stalled",
     "success",
+    "youtube_to_uber",
     "ac_booking",
     "fare_change",
     "compare_fares",
@@ -310,6 +311,15 @@ async def exercise(ws, case):
         assert counts() == 0
         return received
 
+    if case == "youtube_to_uber":
+        await user("Play a morning bhajan")
+        media = await tool("youtube", {"action": "play", "query": "morning bhajan"}, "before-ride")
+        assert media.get("state") == "playing", media
+        # YouTube and Uber share this test APK. Close only the stand-in video
+        # Activity so Android's launcher can now open its other, ride Activity.
+        shell("input", "keyevent", "KEYCODE_BACK")
+        await asyncio.sleep(0.3)
+
     if case == "restart_after_uncertain":
         await user("Please book it again")
         decision = await tool(
@@ -526,6 +536,15 @@ async def exercise(ws, case):
         await user("हां, कर दीजिए।")
     else:
         await user("हाँ")
+    if case == "youtube_to_uber":
+        shell("am", "start", "-W", "-n", FIX + "/.FocusInterruption")
+        await asyncio.sleep(0.8)
+        repeated = await tool("book_ride", {"ticket": quote["ticket"]}, "old-audio")
+        assert repeated.get("state") == "review" and repeated.get("ticket") != quote["ticket"], repeated
+        assert repeated["fare"] == quote["fare"] and counts() == 0, repeated
+        quote = repeated
+        await spoken_question()
+        await user("Yes")
     result = await tool("book_ride", {"ticket": quote["ticket"]}, "booking")
     if case == "call_hold_before_booking":
         assert result.get("noTap") is True and counts() == 0, result

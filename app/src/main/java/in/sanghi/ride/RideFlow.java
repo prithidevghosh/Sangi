@@ -31,6 +31,7 @@ final class RideFlow {
   final Context ctx;
   final YoutubePlayback youtube = new YoutubePlayback();
   final Handler loop = new Handler(Looper.getMainLooper());
+  final MediaHandoff media;
   final SharedPreferences prefs;
   volatile Stage stage;
   int generation;
@@ -54,6 +55,7 @@ final class RideFlow {
 
   RideFlow(Context c) {
     ctx = c;
+    media = new MediaHandoff(c, loop);
     prefs = c.getSharedPreferences("ride", 0);
     stage = prefs.getBoolean("pending", false) ? Stage.UNCERTAIN : Stage.IDLE;
   }
@@ -175,14 +177,31 @@ final class RideFlow {
   }
 
   void execute(String action, JSONObject args, Reply cb) {
+    if (action.equals("youtube") || action.equals("stop")) media.close();
+    if (args.optBoolean("quietMedia")) {
+      boolean paid = action.equals("submit") || action.equals("confirm_pickup_spot");
+      if (!paid) media.acquire();
+      executeCommand(action, args, result -> {
+        // Bind the audible quote or pickup review to an uninterrupted quiet interval.
+        if (action.equals("quote") || action.equals("quiet_media") || paid) {
+          try { result.put("mediaEpoch", media.epoch()); }
+          catch (JSONException invalid) { throw new IllegalStateException(invalid); }
+        }
+        cb.send(result);
+      });
+    } else executeCommand(action, args, cb);
+  }
+
+  void executeCommand(String action, JSONObject args, Reply cb) {
     if ((action.equals("open_ride_app") || action.equals("search")) && prefs.getBoolean("pending", false)) {
       prepareNewRide(args.optBoolean("riderReportsNoRide"), result -> {
-        if (result.optBoolean("ok")) execute(action, args, cb);
+        if (result.optBoolean("ok")) executeCommand(action, args, cb);
         else cb.send(result);
       });
       return;
     }
     switch (action) {
+      case "quiet_media" -> cb.send(json("ok", !media.epoch().isEmpty()));
       case "youtube" -> youtube.execute(args, cb);
       case "check_recent_call" -> cb.send(CallProtection.assessDescription(ctx, args.optString("reported_request")));
       case "prepare_new_ride" -> prepareNewRide(args.optBoolean("riderReportsNoRide"), cb);
@@ -686,6 +705,12 @@ final class RideFlow {
       cb.send(json("ok", false, "noTap", true, "message", "Ride booking is paused. Check call protection in Sangi before asking for a fresh quote."));
       return;
     }
+    if (!quietSinceReview(a)) {
+      media.acquire();
+      cb.send(json("ok", false, "noTap", true, "reviewInterrupted", true,
+          "message", "The phone's media changed after the quote. Read the fare and ask again."));
+      return;
+    }
     // Commit locally before a click. A crash or timeout must never replay an irreversible tap.
     if (!prefs
         .edit()
@@ -735,6 +760,11 @@ final class RideFlow {
       cb.send(json("ok", false, "state", "final_pickup_held", "message", "Pickup confirmation is paused. Check call protection and review the pickup in Uber."));
       return;
     }
+    if (!quietSinceReview(args)) {
+      media.acquire();
+      askFinalPickup(spot, cb);
+      return;
+    }
     stage = Stage.SUBMITTING;
     finalPickupId = "";
     if (!spot.button().tap()) {
@@ -742,6 +772,12 @@ final class RideFlow {
       return;
     }
     awaitBookingResult(false, cb);
+  }
+
+  private boolean quietSinceReview(JSONObject args) {
+    if (!args.optBoolean("quietMedia")) return true;
+    String expected = args.optString("mediaEpoch");
+    return !expected.isEmpty() && expected.equals(media.epoch());
   }
 
   void awaitBookingResult(boolean canAskPickup, Reply cb) {

@@ -325,6 +325,12 @@ class Ride:
         self.ask("final_pickup")
         return self.final_pickup_prompt()
 
+    def approves_payment(self, name, heard):
+        if name == "confirm_pickup_spot":
+            return heard in YES or heard in PICKUP_YES
+        return heard in YES or bool(name == "book_ride" and match_product("auto", [self.quote["vehicle"]])
+            and re.fullmatch(r"(?:अरे )?(?:बुक (?:कीजिए|कर दो) (?:ऑटो|auto)|(?:ऑटो|auto) बुक (?:कीजिए|कर दो))(?: भाई)?", heard))
+
     async def handle(self, name, args):
         starting = name in {"start_current_pickup", "set_ride_destination", "search_destination"}
         reports_no_ride = args.get("previous_ride_inactive") is True and bool(self.reply.strip())
@@ -557,10 +563,7 @@ class Ride:
             if self.can_list_fares:
                 return menu
             return error("I could not verify the requested vehicle on this Uber screen.", available=offers)
-        approvals = YES | PICKUP_YES if name == "confirm_pickup_spot" else YES
-        auto_request = (name == "book_ride" and match_product("auto", [self.quote["vehicle"]])
-                        and re.fullmatch(r"(?:अरे )?(?:बुक (?:कीजिए|कर दो) (?:ऑटो|auto)|(?:ऑटो|auto) बुक (?:कीजिए|कर दो))(?: भाई)?", heard))
-        if heard not in approvals and not auto_request:
+        if not self.approves_payment(name, heard):
             if name == "confirm_pickup_spot":
                 return {**self.final_pickup_prompt(), "ok": False,
                         "message": "Uber still needs your pickup confirmation."}
