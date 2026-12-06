@@ -369,6 +369,25 @@ public final class RideAccess extends AccessibilityService {
       return pickup;
     }
 
+    // Uber's fare sheet can expose route editing as one button labelled
+    // "<pickup> to <drop-off>". Resolve that button again on the current screen.
+    Row routeEditor(String confirmedPickup, String displayedDrop) {
+      Row edit = destinationEntry();
+      if (edit != null) return edit;
+      if (displayedDrop.isEmpty()) return null;
+      String from = confirmedPickup.split(" · ", 2)[0];
+      String expected = norm(from + " to " + displayedDrop);
+      for (var node : nodes) {
+        if (!norm(own(node)).equals(expected)) continue;
+        var action = node;
+        // Compose may put the route name on a child of the actual button.
+        for (int depth = 0; action != null && depth < 3; depth++, action = action.getParent()) {
+          if (action.isClickable() && action.isEnabled()) return new Row(action, own(node));
+        }
+      }
+      return null;
+    }
+
     String displayedDropForPickup(String confirmed) {
       String origin = confirmed.split(" · ", 2)[0].trim();
       if (origin.isEmpty()) return "";

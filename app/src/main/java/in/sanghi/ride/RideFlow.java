@@ -131,9 +131,9 @@ final class RideFlow {
 
   void execute(String action, JSONObject args, Reply cb) {
     switch (action) {
-      case "search", "resume_destination", "search_pickup" -> search(action, args.optString("address"), args.optBoolean("forcePickup"), cb);
+      case "search", "resume_destination", "search_pickup" -> search(action, args.optString("address"), args.optBoolean("forcePickup"), args.optBoolean("editDestination"), cb);
       case "locate_pickup" -> locatePickup(cb);
-      case "search_current_pickup" -> search("search_pickup", locatedAddress, false, cb);
+      case "search_current_pickup" -> search("search_pickup", locatedAddress, false, false, cb);
       case "open_ride_app" -> {
         if (prefs.getBoolean("pending", false) || RideAccess.current == null) {
           cb.send(json("ok", false, "message", "Check the previous booking and enable Sangi ride assistance."));
@@ -167,10 +167,14 @@ final class RideFlow {
     }
   }
 
-  void search(String action, String address, boolean forcePickup, Reply cb) {
+  void search(String action, String address, boolean forcePickup, boolean editDestination, Reply cb) {
     boolean forPickup = action.equals("search_pickup");
     boolean resuming = action.equals("resume_destination");
-    if ((forPickup && stage != Stage.NEED_PICKUP && stage != Stage.PICKUPS) || (resuming && stage != Stage.PICKUP_SET)) {
+    boolean canEdit = editDestination && !chosenPickup.isBlank() &&
+        (stage == Stage.DESTINATIONS || stage == Stage.DISPLAYED_DESTINATION ||
+         stage == Stage.SELECTING || stage == Stage.REVIEW);
+    if ((forPickup && stage != Stage.NEED_PICKUP && stage != Stage.PICKUPS) ||
+        (resuming && stage != Stage.PICKUP_SET && !canEdit)) {
       finishError(cb, "The pickup step changed. Please start the search again.");
       return;
     }
@@ -207,7 +211,7 @@ final class RideFlow {
     message("Looking in Uber for “" + address + "”…");
     final boolean[] plannerOpened = {false}, opened = {false}, typed = {false}, leftFare = {false}, retried = {false};
     final String[] previous = {""}, stable = {""}, waitingFor = {"uber_window"};
-    final long[] first = {0}, wrote = {0};
+    final long[] first = {0}, wrote = {0}, openedRouteAt = {0};
     await(
         20000,
         () -> {
@@ -224,13 +228,31 @@ final class RideFlow {
             }
           }
           var field = forPickup ? s.pickupField() : s.dropField();
-          if (resuming && field == null) {
+          if (!forPickup && field == null) {
             String displayed = s.displayedDropForPickup(chosenPickup);
-            if (!displayed.isBlank() && !s.offers().isEmpty()) {
-              shown = List.of(displayed);
-              stage = Stage.DISPLAYED_DESTINATION;
-              cb.send(json("ok", true, "options", new JSONArray(shown), "alreadyDisplayed", true));
-              return true;
+            boolean fareSheet = !displayed.isBlank() || s.has("(?iu)choose a ride(?:\\s+.*)?");
+            if (fareSheet && !s.offers().isEmpty()) {
+              String title = displayed.split(" · ", 2)[0];
+              if (resuming && !editDestination && !displayed.isBlank()
+                  && (RideAccess.norm(address).equals(RideAccess.norm(displayed))
+                      || RideAccess.norm(address).equals(RideAccess.norm(title)))) {
+                shown = List.of(displayed);
+                stage = Stage.DISPLAYED_DESTINATION;
+                cb.send(json("ok", true, "options", new JSONArray(shown), "alreadyDisplayed", true));
+                return true;
+              }
+              waitingFor[0] = "edit_previous_dropoff";
+              if (openedRouteAt[0] == 0) {
+                var edit = s.routeEditor(chosenPickup, displayed);
+                if (edit != null && edit.tap()) {
+                  openedRouteAt[0] = SystemClock.elapsedRealtime();
+                  return false;
+                }
+              }
+              // Some Uber versions only expose the editor after Back from the fare sheet.
+              if (!leftFare[0] && SystemClock.elapsedRealtime() - openedRouteAt[0] >= 1200)
+                leftFare[0] = RideAccess.current.performGlobalAction(RideAccess.GLOBAL_ACTION_BACK);
+              return false;
             }
           }
           if (field == null || (resuming && s.pickupField() != null && s.pickupField().isFocused())) {
