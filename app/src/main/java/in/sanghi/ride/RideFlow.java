@@ -476,7 +476,7 @@ final class RideFlow {
     chosen = shown.get(i);
     duplicateName =
         shown.stream()
-                .filter(x -> x.split(" · ")[0].equalsIgnoreCase(chosen.split(" · ")[0]))
+                .filter(x -> RideAccess.Screen.farePlaceName(x).equals(RideAccess.Screen.farePlaceName(chosen)))
                 .count()
             > 1;
     if (!labels(options).equals(shown) || !options.get(i).tap()) {

@@ -375,17 +375,30 @@ public final class RideAccess extends AccessibilityService {
       return place("pickup|pick.up|origin");
     }
 
-    // Used only to read a fare. Submission still requires the independent
-    // route and pickup checks in book().
+    static String farePlaceName(String address) {
+      String name = norm(address.split(" · ", 2)[0]);
+      // These two labels identify the same Bengaluru bridge on Uber's search and fare screens.
+      return name.equals("marathalli bridge") ? "marathahalli bridge" : name;
+    }
+
+    static String pickupFromRoute(String route, String chosen) {
+      int separator = route.toLowerCase(Locale.ROOT).lastIndexOf(" to ");
+      if (separator <= 0) return "";
+      String drop = route.substring(separator + 4);
+      if (!norm(chosen.split(" · ", 2)[0]).equals(norm(drop))
+          && !(norm(chosen).contains("bengaluru") && !drop.contains(" · ")
+              && farePlaceName(chosen).equals(farePlaceName(drop)))) return "";
+      return route.substring(0, separator).trim();
+    }
+
     String summaryPickup(String chosen, boolean duplicateName) {
       if (duplicateName || !has("(?iu)choose a ride(?:\\s+.*)?")) return "";
-      String suffix = " to " + chosen.split(" · ")[0];
       String pickup = "";
       for (var n : nodes) {
-        String route = own(n);
-        if (!str(n.getClassName()).endsWith("Button") || !route.endsWith(suffix)) continue;
-        String from = route.substring(0, route.length() - suffix.length()).trim();
-        if (from.isEmpty() || (!pickup.isEmpty() && !pickup.equals(from))) return "";
+        if (!str(n.getClassName()).endsWith("Button")) continue;
+        String from = pickupFromRoute(own(n), chosen);
+        if (from.isEmpty()) continue;
+        if (!pickup.isEmpty() && !pickup.equals(from)) return "";
         pickup = from;
       }
       return pickup;
