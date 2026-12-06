@@ -45,9 +45,9 @@ def main():
             [*adb, "exec-out", "run-as", "in.sanghi.mobile", *cmd], text=True
         )
 
-    files = sorted((s for s in read("ls", "no_backup").splitlines()), reverse=True)
+    files = sorted((s for s in read("ls", "-1", "no_backup").splitlines()), reverse=True)
     names = [] if "voice-traces" not in files else sorted(
-        (n for n in read("ls", FOLDER).splitlines() if TRACE_FILE.fullmatch(n)), reverse=True
+        (n for n in read("ls", "-1", FOLDER).splitlines() if TRACE_FILE.fullmatch(n)), reverse=True
     )
     if args.list:
         print("\n".join(names) or "No recorded sessions yet.")
