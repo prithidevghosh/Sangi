@@ -6,7 +6,7 @@ import android.graphics.Paint;
 import android.os.SystemClock;
 import android.view.View;
 
-/** The dial's brass index marks extend and change colour with the rider's spectrum. */
+/** The dial's brass index marks extend and change colour with the voice being heard. */
 public final class VoiceWaveView extends View {
   private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final float[] levels = new float[VoiceSpectrum.BANDS];
@@ -20,9 +20,11 @@ public final class VoiceWaveView extends View {
 
   @Override protected void onDraw(Canvas canvas) {
     Voice voice = Voice.active;
-    long frame = voice == null ? 0 : voice.spectrum.read(SystemClock.elapsedRealtime());
+    long now = SystemClock.elapsedRealtime();
+    long mic = voice == null ? 0 : voice.micSpectrum.read(now);
+    long output = voice == null ? 0 : voice.outputSpectrum.read(now);
     for (int i = 0; i < levels.length; i++) {
-      float value = ((frame >>> (5 * i)) & 31) / 31f;
+      float value = Math.max((mic >>> (5 * i)) & 31, (output >>> (5 * i)) & 31) / 31f;
       levels[i] += (value - levels[i]) * (value > levels[i] ? .65f : .19f);
     }
     canvas.save();

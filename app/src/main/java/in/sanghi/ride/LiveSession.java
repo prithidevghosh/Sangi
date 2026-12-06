@@ -217,7 +217,7 @@ final class LiveSession extends WebSocketListener {
                   }
                   if (n == 0) continue;
                   long now = SystemClock.elapsedRealtime();
-                  owner.spectrum.accept(buf, n, now < playbackUntil, now);
+                  owner.micSpectrum.accept(buf, n, now < playbackUntil, now);
                   if (!ready) {
                     if (connecting.size() == 500) connecting.removeFirst();
                     connecting.addLast(Arrays.copyOf(buf, n));
@@ -279,6 +279,7 @@ final class LiveSession extends WebSocketListener {
                         .setBufferSizeInBytes(size)
                         .build();
                 int playingGeneration = 0;
+                long writtenFrames = 0;
                 track.play();
                 boolean speaking = false;
                 boolean loggedPlayback = false;
@@ -294,6 +295,8 @@ final class LiveSession extends WebSocketListener {
                     playingGeneration = playbackGeneration;
                     track.pause();
                     track.flush();
+                    writtenFrames = 0;
+                    owner.outputSpectrum.clear();
                     track.play();
                     speaking = false;
                     playbackUntil = 0;
@@ -320,7 +323,14 @@ final class LiveSession extends WebSocketListener {
                   while (off < data.length && !closed.get() && playingGeneration == playbackGeneration) {
                     int n = track.write(data, off, data.length - off, AudioTrack.WRITE_NON_BLOCKING);
                     if (n < 0) throw new IllegalStateException("AudioTrack.write returned " + n);
-                    if (n == 0) SystemClock.sleep(8);
+                    if (n == 0) {
+                      SystemClock.sleep(8);
+                      continue;
+                    }
+                    long played = Integer.toUnsignedLong(track.getPlaybackHeadPosition());
+                    owner.outputSpectrum.acceptPlayback(data, off, n, Math.max(0, writtenFrames - played),
+                        SystemClock.elapsedRealtime());
+                    writtenFrames += n / 2;
                     off += n;
                   }
                 }
@@ -328,6 +338,7 @@ final class LiveSession extends WebSocketListener {
                 if (!closed.get()) trace.event("playback_error", json("reason", e.toString()));
                 if (!closed.get()) fail("Couldn’t play Gemini’s voice. Check the audio output.");
               } finally {
+                owner.outputSpectrum.clear();
                 if (track != null) track.release();
               }
             },
