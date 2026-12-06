@@ -253,6 +253,10 @@ public final class RideAccess extends AccessibilityService {
         Pattern.compile(
             "(?iu)\\b((?:Uber\\s*)?Go\\s*Sedan|Sedan|Uber\\s*Go|(?:Uber\\s*)?Auto|Premier|Uber\\s*XL|(?:Uber\\s*)?(?:Moto|Bike)(?:\\s+(?:Saver|Priority))?|Uber\\s*X|Comfort)\\b");
 
+    static final Pattern FARE_RANGE = Pattern.compile(
+        MONEY.pattern() + "\\s*[-–—]\\s*(?:(?:₹|rs\\.?|inr)\\s*)?[0-9]"
+        + "|[0-9]\\s*[-–—]\\s*" + MONEY.pattern(), Pattern.CASE_INSENSITIVE);
+
     record Offer(String label, String product, String fare, Row row) {}
 
     static final Pattern ORDER_FARE = Pattern.compile(
@@ -277,7 +281,7 @@ public final class RideAccess extends AccessibilityService {
             || !f.find()
             || isCommit(r.label)
             || r.label.matches("(?iu).*(choose|confirm|request|book|schedule).*")) continue;
-        if (r.label.matches("(?iu).*[0-9]\\s*[-–—]\\s*(?:(?:₹|rs\\.?|inr)\\s*)?[0-9].*")) continue;
+        if (FARE_RANGE.matcher(r.label).find()) continue;
         String p = m.group(), fare = f.group();
         if (m.find() || f.find())
           continue; // Multiple fares or products in a container are ambiguous.
@@ -285,6 +289,19 @@ public final class RideAccess extends AccessibilityService {
         if (!sameRow) out.putIfAbsent(norm(p), new Offer(r.label, p, fare, r));
       }
       return new ArrayList<>(out.values());
+    }
+
+    boolean expandFares() {
+      var more = button("(?:See|Show|View) (?:all|more)(?: ride)? (?:options|rides)");
+      if (more != null && more.tap()) return true;
+      for (var list : nodes) {
+        if (!str(list.getViewIdResourceName()).endsWith(":id/order_selection_order_list")) continue;
+        for (var sheet = list; sheet != null; sheet = sheet.getParent()) {
+          if (sheet.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND)
+              && stillOnScreen(sheet)) return sheet.performAction(AccessibilityNodeInfo.ACTION_EXPAND);
+        }
+      }
+      return false;
     }
 
     boolean scrollFares(boolean forward) {

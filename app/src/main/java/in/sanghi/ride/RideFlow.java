@@ -344,8 +344,7 @@ final class RideFlow {
     boolean advance(RideAccess.Screen view, List<String> visible) {
       if (!expanded) {
         expanded = true;
-        var more = view.button("(?:See|Show|View) (?:all|more)(?: ride)? (?:options|rides)");
-        if (more != null && more.tap()) {
+        if (view.expandFares()) {
           nextRead = SystemClock.elapsedRealtime() + 700;
           return true;
         }
@@ -440,7 +439,11 @@ final class RideFlow {
           if (!selectedFareRow && !selectedFor(view, offer)) {
             if (selected[0].isEmpty()) {
               selected[0] = offer.product();
-              offer.row().tap();
+              if (offer.row().tap()) {
+                pages.forward = false;
+                pages.previous = List.of();
+                pages.nextRead = SystemClock.elapsedRealtime() + 650;
+              }
             }
             return false;
           }
