@@ -13,7 +13,11 @@ public final class VoiceWaveView extends View {
   private static final int TICKS = 64;
 
   public VoiceWaveView(Context context) {
-    super(context);
+    this(context, null);
+  }
+
+  public VoiceWaveView(Context context, android.util.AttributeSet attrs) {
+    super(context, attrs);
     setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     paint.setStrokeCap(Paint.Cap.ROUND);
   }

@@ -1,4 +1,7 @@
 plugins { id 'com.android.application' }
+
+// Reuse this phone's existing development signing identity on an in-place upgrade.
+def phoneDebugKey = rootProject.file('.sangi-local/android-debug.keystore')
 android {
     namespace 'in.sanghi.ride'
     compileSdk 36
@@ -10,14 +13,24 @@ android {
         versionName '0.2'
     }
     buildFeatures { buildConfig true }
+    signingConfigs {
+        if (phoneDebugKey.isFile()) {
+            deviceDebug {
+                initWith signingConfigs.debug
+                storeFile phoneDebugKey
+            }
+        }
+    }
     buildTypes {
         debug {
+            if (phoneDebugKey.isFile()) signingConfig signingConfigs.deviceDebug
             buildConfigField 'String', 'RIDE_PACKAGE', '"com.ubercab"'
             buildConfigField 'String', 'YOUTUBE_PACKAGE', '"com.google.android.youtube"'
         }
         release { initWith debug; debuggable false; signingConfig null }
         qa {
             initWith debug
+            signingConfig signingConfigs.debug
             applicationIdSuffix '.qa'
             buildConfigField 'String', 'API_ORIGIN', '"http://127.0.0.1:8790"'
             buildConfigField 'String', 'DEVICE_CREDENTIAL', '"fixture-only"'

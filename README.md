@@ -2,7 +2,7 @@
 
 Tap the microphone and speak to Sangi in the language you use at home. Gemini Live handles everyday conversation, can tell you today’s date, and checks the current weather for a city you name. When you ask for an Uber, Sangi uses the phone to find the destination and reads the fare before you decide whether to book.
 
-<img src="app/src/main/res/drawable-nodpi/sangi_radio.jpg" width="250" alt="The parakeet and radio illustration from Sangi’s home screen">
+<img src="docs/media/sangi-home.png" width="230" alt="Sangi’s native Android home with the illustrated radio and live voice dial">
 
 ## Try Sangi
 

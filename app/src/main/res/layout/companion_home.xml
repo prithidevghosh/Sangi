@@ -1,0 +1,42 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/companion_home" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fillViewport="true" android:fitsSystemWindows="true" android:background="#fde2c2">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical"
+            android:paddingStart="24dp" android:paddingEnd="24dp" android:paddingTop="10dp">
+            <TextView android:id="@+id/wordmark" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                android:text="Sangi" android:textSize="53sp" android:letterSpacing="-0.034" android:includeFontPadding="false" android:textColor="#1e3251"/>
+            <TextView android:id="@+id/home_settings" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:minHeight="48dp" android:gravity="center" android:text="Settings" android:fontFamily="sans-serif-medium"
+                android:textSize="16sp" android:textColor="#1e3251" android:paddingHorizontal="15dp"
+                android:drawableStart="@drawable/dial_settings" android:drawablePadding="9dp" />
+        </LinearLayout>
+        <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_weight="1"
+            android:paddingTop="12dp" android:paddingBottom="12dp">
+            <FrameLayout android:id="@+id/artwork" android:layout_width="288dp" android:layout_height="288dp" android:layout_gravity="center"
+                android:importantForAccessibility="noHideDescendants">
+                <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/sangi_radio" android:scaleType="fitCenter"/>
+                <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/sangi_paper_edge" android:scaleType="fitXY"/>
+            </FrameLayout>
+        </FrameLayout>
+        <LinearLayout android:id="@+id/voice_panel" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:gravity="center_horizontal" android:paddingTop="24dp" android:paddingBottom="26dp"
+            android:paddingStart="20dp" android:paddingEnd="20dp">
+            <FrameLayout android:id="@+id/voice_dial" android:layout_width="160dp" android:layout_height="160dp"
+                android:importantForAccessibility="noHideDescendants">
+                <in.sanghi.ride.VoiceWaveView android:id="@+id/voice_wave" android:layout_width="match_parent" android:layout_height="match_parent"/>
+                <ImageView android:layout_width="118dp" android:layout_height="118dp" android:layout_gravity="center" android:src="@drawable/voice_dial"/>
+                <ImageView android:id="@+id/dial_symbol" android:layout_width="40dp" android:layout_height="49dp"
+                    android:layout_gravity="center" android:translationY="-8dp" android:src="@drawable/dial_microphone"/>
+            </FrameLayout>
+            <TextView android:id="@+id/talk" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp"
+                android:layout_marginTop="8dp" android:gravity="center" android:text="Talk to Sangi" android:textSize="39sp"
+                android:includeFontPadding="false" android:letterSpacing="-0.022" android:textColor="#1e3251"/>
+            <TextView android:id="@+id/home_status" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="5dp" android:gravity="center" android:textSize="17sp" android:textColor="#4c5661" android:accessibilityLiveRegion="polite"/>
+            <TextView android:id="@+id/home_call_check" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                android:minHeight="48dp" android:paddingHorizontal="18dp" android:gravity="center" android:text="Check this call" android:textSize="16sp"
+                android:fontFamily="sans-serif-medium" android:textColor="#1e3251"/>
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

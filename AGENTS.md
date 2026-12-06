@@ -8,6 +8,6 @@ For every behavior change, add coverage for the failure that prompted it and run
 
 ## Working alongside another agent
 
-Use a separate branch or worktree for concurrent edits. Fetch the current main branch and compare the combined changes before merging. Preserve the approved **native Android** home and Settings screens, including the radio artwork, serif lettering and two-way voice dial. Build and inspect the launchable native APK on an emulator in idle, listening and Settings states. Compare it with the approved screens before installing it on a phone.
+Use a separate branch or worktree for concurrent edits. Fetch the current main branch and compare the combined changes before merging. Preserve the approved **native Android** home and Settings screens, including the radio artwork, serif lettering and two-way voice dial. Build and inspect the launchable native APK on an emulator in idle, listening and Settings states. Compare the home screen with [the native visual reference](docs/media/sangi-home.png) and run `tests/emulator_home.py` to check Settings and back navigation before installing it on a phone.
 
 Agree which agent owns the Realme install and the live backend rollout in the shared work session. Do not replace a phone build or shift production traffic while another agent is testing it. Record the tested commit, package, and active backend revision when handing over.
