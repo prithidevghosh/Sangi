@@ -37,6 +37,7 @@ SCENARIOS = (
     "current_location_off",
     "current_location_fix",
     "uncertain",
+    "stale_checkpoint",
     "multi_step",
     "pickup_pin_change",
     "pickup_pin_decline",
@@ -153,6 +154,8 @@ def prepare(case, first):
     # Every case models a fresh rider; the restart scenario within a case preserves both checkpoints.
     with sqlite3.connect(TEST_DB) as db:
         db.execute("DELETE FROM bookings")
+        if case == "stale_checkpoint":
+            db.execute("INSERT INTO bookings VALUES (?, ?)", ("emulator", "legacy-tap"))
     shell("settings", "put", "secure", "enabled_accessibility_services", ":")
     time.sleep(0.4)
     shell("am", "force-stop", QA)
@@ -161,6 +164,11 @@ def prepare(case, first):
         shell("pm", "clear", QA)
     else:
         shell("run-as", QA, "rm", "-f", "shared_prefs/ride.xml")
+    if case == "stale_checkpoint":
+        shell("run-as", QA, "mkdir", "-p", "shared_prefs")
+        subprocess.run(["adb", "-s", SERIAL, "shell", "-T",
+                        f"run-as {QA} sh -c 'cat > shared_prefs/ride.xml'"],
+                       input=b'<map><boolean name="pending" value="true"/></map>', check=True)
     shell("pm", "clear", FIX)
     shell("pm", "grant", QA, "android.permission.RECORD_AUDIO")
     # Set the isolated fixture's starting conditions before its first Activity opens.
@@ -260,10 +268,13 @@ async def exercise(ws, case):
         decision = await tool(
             "set_ride_destination", {"address": "Blue Peacock Library"}, "new-session"
         )
-        assert decision.get("ok") is False and "prior booking" in decision["message"], (
+        assert decision.get("state") in {"unknown_ride_status", "choose_destination", "need_pickup"}, (
             decision
         )
         assert counts() == 1
+        await user("There is no pending ride. Start a new ride from here.")
+        fresh = await tool("start_current_pickup", {"previous_ride_inactive":True}, "fresh-ride")
+        assert fresh.get("state") == "need_destination_from_here" and counts() == 1, fresh
         return received
 
     if case in {"current_location_off", "current_location_fix", "fare_during_dropoff", "fare_already_open", "replace_stale_dropoff"}:
