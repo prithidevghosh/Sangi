@@ -230,5 +230,5 @@ async def stream(ws: WebSocket, ident: str):
         await asyncio.to_thread(finish, db.transaction(), ref, ident)
         try:
             await ws.close()
-        except RuntimeError:
+        except (RuntimeError, WebSocketDisconnect):
             pass

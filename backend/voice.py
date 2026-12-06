@@ -107,11 +107,20 @@ class VoiceSession:
                     self.worker = asyncio.create_task(self.call(fc), name=ident)
 
     async def from_phone(self):
+        at_start = True
         while True:
             msg = await self.phone.receive_json()
             if not isinstance(msg, dict):
                 raise ValueError("invalid envelope")
-            if msg.get("type") == "audio" and self.ready:
+            if msg.get("type") == "greet" and self.ready and at_start:
+                at_start = False
+                await self.google.send(json.dumps({"clientContent": {
+                    "turns": [{"role": "user", "parts": [{"text":
+                        "Open this conversation with a short Namaste and let me know you are listening."
+                    }]}], "turnComplete": True
+                }}))
+            elif msg.get("type") == "audio" and self.ready:
+                at_start = False
                 data = msg["data"]
                 if not isinstance(data, str) or not 0 < len(data) <= 16384:
                     raise ValueError("audio size")
