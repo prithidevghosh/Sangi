@@ -21,6 +21,7 @@ from websockets.asyncio.server import serve
 QA = "in.sanghi.ride.qa"
 FIX = "in.sanghi.fixture"
 SERIAL = ""
+TALK_BUTTON = "Talk to Sanghi"
 SCENARIOS = (
     "success",
     "fare_change",
@@ -70,7 +71,7 @@ def open_test_app():
             (label or "").startswith("Runtime version:") for label in labels
         ):
             tap_text("Close")
-        elif "Talk to Sanghi" in labels:
+        elif TALK_BUTTON in labels:
             return
         time.sleep(0.35)
     raise AssertionError(f"Expo home did not open: {labels}")
@@ -86,7 +87,7 @@ def tap_text(text):
                 node.get("content-desc", "").casefold(),
             ):
                 x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
-                if text == "Talk to Sanghi":
+                if text == TALK_BUTTON:
                     shell(
                         "settings",
                         "put",
@@ -178,7 +179,7 @@ def prepare(case, first):
     stored = ET.fromstring(shell("run-as", FIX, "cat", "shared_prefs/scenario.xml"))
     assert {n.get("name"): n.get("value") == "true" for n in stored} == flags
     open_test_app()
-    tap_text("Talk to Sanghi")
+    tap_text(TALK_BUTTON)
 
 
 async def exercise(ws, case):
@@ -360,7 +361,7 @@ async def run(cases):
         time.sleep(0.5)
         shell("am", "force-stop", QA)
         open_test_app()
-        tap_text("Talk to Sanghi")
+        tap_text(TALK_BUTTON)
 
     async with serve(handler, "127.0.0.1", 8786):
         for index, current in enumerate(cases):
@@ -395,6 +396,7 @@ if __name__ == "__main__":
     args = ap.parse_args()
     if args.expo:
         QA = "in.sanghi.mobile.qa"
+        TALK_BUTTON = "Talk to Sangi"
     SERIAL = args.serial
     assert SERIAL.startswith("emulator-") and shell("getprop", "ro.kernel.qemu") == "1"
     assert all(c in SCENARIOS for c in args.cases)
