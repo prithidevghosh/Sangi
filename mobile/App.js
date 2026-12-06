@@ -15,6 +15,8 @@ export default function App() {
   const [invite, setInvite] = useState('');
   const [busy, setBusy] = useState(false);
   const handling = useRef(false);
+  const inviteCode = invite.trim();
+  const validInviteLength = inviteCode.length >= 16 && inviteCode.length <= 100;
 
   useEffect(() => {
     let mounted = true;
@@ -42,7 +44,8 @@ export default function App() {
     try {
       const current = await Ride.status();
       if (current.needsInvite) {
-        await Ride.activate(invite);
+        if (!validInviteLength) return;
+        await Ride.activate(inviteCode);
         setInvite('');
       } else if (current.listening) await Ride.endVoice();
       else if (!current.accessEnabled) await Ride.openControls(true);
@@ -62,7 +65,11 @@ export default function App() {
     }
   }
 
-  const hint = ride?.listening ? ride.caption : 'Ready when you are';
+  let hint = ride?.listening ? ride.caption : 'Ready when you are';
+  if (ride?.needsInvite) {
+    hint = 'Enter the full tester invite code you received to activate this phone.';
+  }
+  const disabled = busy || !ride || (ride.needsInvite && !validInviteLength);
   return (
     <SafeAreaProvider><SafeAreaView style={styles.screen}>
       <StatusBar barStyle="dark-content" backgroundColor={paper} />
@@ -87,8 +94,8 @@ export default function App() {
           {ride?.needsInvite && <TextInput value={invite} onChangeText={setInvite} placeholder="Tester invite code"
             accessibilityLabel="Tester invite code" autoCapitalize="none" autoCorrect={false} secureTextEntry />}
           <Text accessibilityLiveRegion="polite" style={styles.hint}>{hint}</Text>
-          <Pressable disabled={busy || !ride} accessibilityRole="button" onPress={talk}
-            style={({pressed}) => [styles.talk, pressed && styles.pressed]}>
+          <Pressable disabled={disabled} accessibilityRole="button" accessibilityState={{disabled}} onPress={talk}
+            style={({pressed}) => [styles.talk, disabled && styles.disabled, pressed && styles.pressed]}>
             <Text style={styles.talkText}>{ride?.needsInvite ? 'Activate this phone' : ride?.listening ? 'End voice session' : 'Talk to Sangi'}</Text>
           </Pressable>
         </View>
@@ -117,5 +124,6 @@ const styles = StyleSheet.create({
   hint: { fontSize: 16, lineHeight: 23, color: '#525b64', marginBottom: 12 },
   talk: { minHeight: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: ink },
   pressed: { opacity: 0.8 },
+  disabled: { backgroundColor: '#657080' },
   talkText: { fontSize: 22, fontWeight: '700', color: paper },
 });
