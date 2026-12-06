@@ -39,8 +39,7 @@ final class LiveSession extends WebSocketListener {
 
   void watch() {
     if (closed.get()) return;
-    int mode = owner.getSystemService(AudioManager.class).getMode();
-    if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION) {
+    if (CallProtection.inCall(owner)) {
       fail("Voice paused for a call. Return to Sangi to talk again.");
       return;
     }
@@ -49,6 +48,10 @@ final class LiveSession extends WebSocketListener {
 
   void open() {
     trace.event("session_start", json("accessibilityEnabled", RideAccess.current != null));
+    if (CallProtection.inCall(owner)) {
+      fail("Voice paused for a call. You can check the call by touch in Sangi.");
+      return;
+    }
     startAudio();
     main.postDelayed(this::watch, 1500);
     Backend.http
@@ -199,6 +202,10 @@ final class LiveSession extends WebSocketListener {
                 while (!closed.get()) {
                   int n = rec.read(buf, 0, buf.length);
                   if (n < 0) throw new IllegalStateException();
+                  if (CallProtection.inCall(owner)) {
+                    fail("Voice paused for a call. You can check the call by touch in Sangi.");
+                    break;
+                  }
                   if (n == 0) continue;
                   if (!ready) {
                     if (connecting.size() == 500) connecting.removeFirst();

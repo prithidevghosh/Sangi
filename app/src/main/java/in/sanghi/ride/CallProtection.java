@@ -74,9 +74,17 @@ public final class CallProtection {
           "message", "Ask what the caller requested without collecting the code, account or caller number.");
     }
     CallRisk.Finding risk = CallRisk.assess("", request);
-    return RideFlow.json("ok", true, "state", "call_assessed", "source", "user_description",
-        "level", risk.level(), "reason", risk.reason(), "guidance", risk.advice(),
-        "userReported", request, "paymentHold", store(c).getBoolean("hold", false), "callAudioCaptured", false);
+    String conditional = switch (request) {
+      case "share_code" -> "If the caller asked you to share an OTP or PIN, that is a strong scam warning.";
+      case "remote_access" -> "If the caller asked to see or control your screen, that is a strong scam warning.";
+      case "threatened_payment" -> "If the caller demanded money to avoid arrest or disconnection, that is a strong scam warning.";
+      case "money_lost" -> "If money has already left your account, act promptly.";
+      case "payment" -> "If the caller asked for money, check the request independently.";
+      default -> "An incoming verification code alone cannot establish fraud.";
+    };
+    return RideFlow.json("ok", true, "state", "call_guidance", "source", "voice_interpretation",
+        "level", risk.level(), "reason", conditional, "guidance", risk.advice(),
+        "interpretedRequest", request, "paymentHold", store(c).getBoolean("hold", false), "callAudioCaptured", false);
   }
 
   public static JSONObject latest(Context c) {

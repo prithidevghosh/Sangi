@@ -181,6 +181,7 @@ final class RideFlow {
       return;
     }
     switch (action) {
+      case "check_recent_call" -> cb.send(CallProtection.assessDescription(ctx, args.optString("reported_request")));
       case "prepare_new_ride" -> prepareNewRide(args.optBoolean("riderReportsNoRide"), cb);
       case "search", "resume_destination", "search_pickup" -> search(action, args.optString("address"), args.optBoolean("forcePickup"), args.optBoolean("editDestination"), cb);
       case "locate_pickup" -> locatePickup(cb);
@@ -678,6 +679,10 @@ final class RideFlow {
       cb.send(json("ok", false, "noTap", true, "changedFare", fare));
       return;
     }
+    if (CallProtection.blocksPayment(ctx)) {
+      cb.send(json("ok", false, "noTap", true, "message", "Ride booking is paused. Check call protection in Sangi before asking for a fresh quote."));
+      return;
+    }
     // Commit locally before a click. A crash or timeout must never replay an irreversible tap.
     if (!prefs
         .edit()
@@ -721,6 +726,10 @@ final class RideFlow {
     }
     if (!finalAddress.equals(spot.address()) || !finalPin.equals(spot.pin())) {
       askFinalPickup(spot, cb);
+      return;
+    }
+    if (CallProtection.blocksPayment(ctx)) {
+      cb.send(json("ok", false, "state", "final_pickup_held", "message", "Pickup confirmation is paused. Check call protection and review the pickup in Uber."));
       return;
     }
     stage = Stage.SUBMITTING;

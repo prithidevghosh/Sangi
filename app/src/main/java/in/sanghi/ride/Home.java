@@ -110,6 +110,11 @@ public final class Home extends Activity {
           else begin();
         });
     page.addView(button, -1, dp(64));
+    Button callCheck = new Button(this);
+    callCheck.setText("Check this call");
+    callCheck.setAllCaps(false);
+    callCheck.setOnClickListener(v -> startActivity(new Intent(this, CallCheckActivity.class)));
+    page.addView(callCheck);
     if (OPEN_SETTINGS.equals(getIntent().getAction())) settings();
     else if (OPEN_ACCESS.equals(getIntent().getAction())) access();
   }
@@ -142,7 +147,7 @@ public final class Home extends Activity {
   void access() {
     var notice =
         new AlertDialog.Builder(this)
-            .setTitle("Let Sangi help inside Uber")
+            .setTitle("Let Sangi help in Uber and YouTube")
             .setMessage(
                 getString(R.string.disclosure)
                     + " Enable Sangi ride assistance, then return here.")

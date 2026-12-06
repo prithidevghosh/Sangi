@@ -166,6 +166,9 @@ export default function App() {
             </Pressable>
           </View> : <VoiceDial label={label} active={!!ride?.listening} onPress={talk}
               disabled={disabled} detail={detail} />}
+          {Ride.openCallCheck && <Pressable accessibilityRole="button" onPress={() => Ride.openCallCheck().catch(() =>
+            Alert.alert('Call protection', 'Couldn’t open the call check. Please try again.'))}
+            style={styles.callCheck}><Text style={styles.settingsText}>Check this call</Text></Pressable>}
         </SafeAreaView>
       </ScrollView>
     </SafeAreaView></SafeAreaProvider>
@@ -188,6 +191,7 @@ const styles = StyleSheet.create({
   panel: {backgroundColor: ivory, borderTopLeftRadius: 36, borderTopRightRadius: 36,
     borderColor: '#e7ceac', borderTopWidth: 1, alignItems: 'center', paddingHorizontal: 20,
     paddingTop: 24, paddingBottom: 26},
+  callCheck: {minHeight: 48, marginTop: 6, justifyContent: 'center', paddingHorizontal: 18},
   art: {position: 'absolute', width: '100%', height: '100%'},
   dialButton: {width: '100%', alignItems: 'center'},
   dialRow: {width: '100%', maxWidth: 350, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly'},

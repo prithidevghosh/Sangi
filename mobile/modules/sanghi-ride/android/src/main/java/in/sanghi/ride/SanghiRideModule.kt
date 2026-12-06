@@ -54,6 +54,11 @@ class SanghiRideModule : Module() {
             )
         }.runOnQueue(Queues.MAIN)
 
+        AsyncFunction("openCallCheck") {
+            val activity = appContext.currentActivity ?: throw Exceptions.MissingActivity()
+            activity.startActivity(Intent(activity, CallCheckActivity::class.java))
+        }.runOnQueue(Queues.MAIN)
+
         AsyncFunction("openControls") { accessibility: Boolean ->
             val activity = appContext.currentActivity ?: throw Exceptions.MissingActivity()
             activity.startActivity(Intent(activity, Home::class.java).setAction(
