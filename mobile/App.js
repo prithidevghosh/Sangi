@@ -1,15 +1,68 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Alert, AppState, Image, PermissionsAndroid, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
+  AccessibilityInfo, Alert, Animated, AppState, Image, PermissionsAndroid, Pressable, ScrollView,
+  StatusBar, StyleSheet, Text, TextInput, useWindowDimensions, View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { requireNativeModule } from 'expo-modules-core';
 
 const Ride = requireNativeModule('SanghiRide');
-const ink = '#23365b';
-const paper = '#fff4e2';
+const ink = '#1e3251';
+const apricot = '#fde2c2';
+const ivory = '#fff9ef';
+
+function SpeakerGrille() {
+  return <View style={styles.grille} importantForAccessibility="no-hide-descendants">
+    {[24, 36, 42, 36, 24].map((width, index) =>
+      <View key={index} style={[styles.slot, {width}]} />
+    )}
+  </View>;
+}
+
+function VoiceDial({active, disabled, label, onPress, detail}) {
+  const pulse = useRef(new Animated.Value(0)).current;
+  const [reduceMotion, setReduceMotion] = useState(true);
+  useEffect(() => {
+    let mounted = true;
+    AccessibilityInfo.isReduceMotionEnabled().then(value => { if (mounted) setReduceMotion(value); });
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => { mounted = false; sub.remove(); };
+  }, []);
+  useEffect(() => {
+    if (!active || reduceMotion) return;
+    const animation = Animated.loop(Animated.sequence([
+      Animated.timing(pulse, {toValue: 1, duration: 1150, useNativeDriver: true}),
+      Animated.timing(pulse, {toValue: 0, duration: 1150, useNativeDriver: true}),
+    ]));
+    animation.start();
+    return () => { animation.stop(); pulse.setValue(0); };
+  }, [active, reduceMotion, pulse]);
+  return <>
+    <Pressable accessibilityRole="button" accessibilityLabel={label}
+      accessibilityState={{disabled}} disabled={disabled} onPress={onPress}
+      style={styles.dialButton}>
+      {({pressed}) => <>
+        <View style={styles.dialRow}>
+          <SpeakerGrille />
+          <View style={[styles.touch, pressed && styles.depressed, disabled && styles.disabled]}>
+            {active && <Animated.View pointerEvents="none" style={[styles.halo, {
+              opacity: pulse.interpolate({inputRange: [0, 1], outputRange: [0.36, 0.1]}),
+              transform: [{scale: pulse.interpolate({inputRange: [0, 1], outputRange: [1, 1.12]})}],
+            }]} />}
+            <Image accessible={false} resizeMode="contain" style={styles.dial}
+              source={{uri: active ? 'sangi_dial_live' : 'sangi_dial'}} />
+          </View>
+          <SpeakerGrille />
+        </View>
+        <Text style={styles.action}>{label}</Text>
+      </>}
+    </Pressable>
+    <Text accessibilityLiveRegion="polite" style={styles.hint}>{detail}</Text>
+  </>;
+}
 
 export default function App() {
+  const {width, height} = useWindowDimensions();
   const [ride, setRide] = useState(null);
   const [invite, setInvite] = useState('');
   const [busy, setBusy] = useState(false);
@@ -66,64 +119,87 @@ export default function App() {
   const activation = ride?.needsInvite;
   const disabled = busy || !ride || (activation && !validInviteLength);
   const label = activation ? 'Activate this phone' : ride?.listening ? 'End conversation' : 'Talk to Sangi';
-  const hint = activation ? 'Enter the full tester invite code you received to activate this phone.'
-    : ride?.listening ? ride.caption : (ride?.detail || '');
-
+  let detail = ride?.detail || 'Tap the mic and speak in your language.';
+  if (ride?.listening) {
+    detail = ride.caption?.startsWith('Listening') ? 'Listening. Go ahead.' : ride.caption;
+  }
+  const artSize = Math.min(width - 48, height * (activation ? .29 : .36), 340);
   return (
-    <SafeAreaProvider><SafeAreaView style={styles.screen}>
-      <StatusBar barStyle="dark-content" backgroundColor={paper} />
+    <SafeAreaProvider><SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
+      <StatusBar barStyle="dark-content" backgroundColor={apricot} />
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
         <View style={styles.bar}>
           <Text accessibilityRole="header" style={styles.wordmark}>Sangi</Text>
-          <Pressable accessibilityRole="button" style={styles.settings} onPress={() => Ride.openControls(false)}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Settings"
+            onPress={() => Ride.openControls(false)}
+            style={({pressed}) => [styles.settings, pressed && styles.settingsPressed]}>
+            <View style={styles.sliders} importantForAccessibility="no-hide-descendants">
+              {[2, 9].map(left => <View key={left} style={styles.slider}>
+                <View style={[styles.knob, {left}]} />
+              </View>)}
+            </View>
             <Text style={styles.settingsText}>Settings</Text>
           </Pressable>
         </View>
         <View style={styles.gallery}>
-          <Image source={{uri: 'sangi_radio'}} resizeMode="contain" accessible={false} style={styles.art} />
+          <View style={{width: artSize, height: artSize}} importantForAccessibility="no-hide-descendants">
+            <Image source={{uri: 'sangi_radio'}} resizeMode="contain" style={styles.art} />
+            <Image source={{uri: 'sangi_paper_edge'}} resizeMode="stretch" style={styles.art} />
+          </View>
         </View>
-        <View style={styles.controls}>
-          {activation && <TextInput value={invite} onChangeText={setInvite} placeholder="Tester invite code"
-            accessibilityLabel="Tester invite code" autoCapitalize="none" autoCorrect={false}
-            secureTextEntry style={styles.input} />}
-          {!!hint && <Text accessibilityLiveRegion="polite" style={styles.hint}>{hint}</Text>}
-          <Pressable accessibilityLabel={label} accessibilityRole="button" accessibilityState={{disabled}}
-            disabled={disabled} onPress={talk} style={({pressed}) => [styles.button, pressed && styles.pressed]}>
-            <View style={[styles.disc, disabled && styles.disabled]}>
-              {ride?.listening ? <View style={styles.stop} /> : <View style={styles.mic}>
-                <View style={styles.capsule} /><View style={styles.cradle} /><View style={styles.stem} /><View style={styles.foot} />
-              </View>}
-            </View>
-            <Text style={styles.action}>{label}</Text>
-          </Pressable>
-        </View>
+        <SafeAreaView edges={['bottom']} style={styles.panel}>
+          {activation ? <View style={styles.activation}>
+            <Text style={styles.action}>Activate this phone</Text>
+            <Text style={styles.hint}>Enter your tester invite code to start talking.</Text>
+            <TextInput value={invite} onChangeText={setInvite} placeholder="Tester invite code"
+              placeholderTextColor="#716b63" accessibilityLabel="Tester invite code"
+              autoCapitalize="none" autoCorrect={false} secureTextEntry style={styles.input} />
+            <Pressable accessibilityRole="button" accessibilityLabel="Activate this phone"
+              accessibilityState={{disabled}} disabled={disabled} onPress={talk}
+              style={({pressed}) => [styles.activateButton, disabled && styles.disabled, pressed && styles.settingsPressed]}>
+              <Text style={styles.activateText}>Activate this phone</Text>
+            </Pressable>
+          </View> : <VoiceDial label={label} active={!!ride?.listening} onPress={talk}
+              disabled={disabled} detail={detail} />}
+        </SafeAreaView>
       </ScrollView>
     </SafeAreaView></SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: paper },
-  page: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 10, paddingBottom: 34 },
-  bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  wordmark: { fontFamily: 'SanghiSerif', color: ink, fontSize: 44 },
-  settings: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 8 },
-  settingsText: { color: ink, fontSize: 17 },
-  gallery: { flex: 1, minHeight: 230, justifyContent: 'center', alignItems: 'center' },
-  art: { width: '100%', maxWidth: 460, aspectRatio: 1 },
-  controls: { alignItems: 'center', gap: 12 },
-  input: { width: '100%', borderWidth: 1, borderRadius: 12, borderColor: ink, color: ink, fontSize: 18, paddingHorizontal: 16 },
-  hint: { color: ink, textAlign: 'center', fontSize: 18 },
-  button: { alignItems: 'center', gap: 10, paddingHorizontal: 20 },
-  disc: { width: 88, height: 88, borderRadius: 44, backgroundColor: ink, alignItems: 'center', justifyContent: 'center' },
-  action: { color: ink, fontSize: 20, fontWeight: '600' },
-  pressed: { opacity: 0.76 },
-  disabled: { backgroundColor: '#687386' },
-  stop: { backgroundColor: paper, width: 26, height: 26, borderRadius: 5 },
-  mic: { width: 36, height: 44, alignItems: 'center' },
-  capsule: { position: 'absolute', top: 1, width: 15, height: 25, borderRadius: 8, backgroundColor: paper },
-  cradle: { position: 'absolute', top: 16, width: 29, height: 17, borderBottomLeftRadius: 15,
-    borderBottomRightRadius: 15, borderColor: paper, borderWidth: 3, borderTopWidth: 0 },
-  stem: { position: 'absolute', top: 32, width: 3, height: 8, backgroundColor: paper },
-  foot: { position: 'absolute', top: 39, width: 16, height: 3, borderRadius: 2, backgroundColor: paper },
+  screen: {flex: 1, backgroundColor: apricot},
+  page: {flexGrow: 1, backgroundColor: apricot},
+  bar: {paddingHorizontal: 24, paddingTop: 10, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
+  wordmark: {fontFamily: 'SanghiSerif', fontSize: 53, letterSpacing: -1.8, includeFontPadding: false, color: ink},
+  settings: {minHeight: 48, paddingHorizontal: 15, gap: 9, borderRadius: 24, borderWidth: 1,
+    borderColor: '#ccad8a', flexDirection: 'row', alignItems: 'center', justifyContent: 'center'},
+  settingsPressed: {opacity: .74},
+  settingsText: {fontSize: 16, color: ink, fontWeight: '500'},
+  sliders: {width: 16, gap: 5},
+  slider: {height: 1.5, backgroundColor: ink, borderRadius: 2},
+  knob: {position: 'absolute', top: -1.5, width: 5, height: 5, borderRadius: 3, backgroundColor: ink},
+  gallery: {flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12},
+  panel: {backgroundColor: ivory, borderTopLeftRadius: 36, borderTopRightRadius: 36,
+    borderColor: '#e7ceac', borderTopWidth: 1, alignItems: 'center', paddingHorizontal: 20,
+    paddingTop: 22, paddingBottom: 26},
+  art: {position: 'absolute', width: '100%', height: '100%'},
+  dialButton: {width: '100%', alignItems: 'center'},
+  dialRow: {width: '100%', maxWidth: 350, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly'},
+  grille: {width: 44, gap: 4, alignItems: 'center'},
+  slot: {height: 2.5, borderRadius: 2, backgroundColor: '#b6a995', borderBottomWidth: 1, borderBottomColor: '#f2e6d3'},
+  touch: {width: 152, height: 152, borderRadius: 76, alignItems: 'center', justifyContent: 'center'},
+  depressed: {transform: [{translateY: 3}, {scale: .95}]},
+  disabled: {opacity: .47},
+  dial: {width: '100%', height: '100%'},
+  halo: {position: 'absolute', width: '89%', height: '89%', top: '3%', borderWidth: 3, borderRadius: 100, borderColor: '#357b84'},
+  action: {fontFamily: 'SanghiSerif', fontSize: 39, letterSpacing: -.85,
+    includeFontPadding: false, color: ink, textAlign: 'center'},
+  hint: {fontSize: 17, lineHeight: 25, color: '#4c5661', textAlign: 'center', marginTop: 5, maxWidth: 420},
+  activation: {width: '100%', maxWidth: 400, alignItems: 'center'},
+  input: {alignSelf: 'stretch', minHeight: 54, fontSize: 17, color: ink, backgroundColor: '#fffdf8',
+    borderColor: '#978c7d', borderWidth: 1, borderRadius: 14, paddingHorizontal: 15, marginTop: 18},
+  activateButton: {alignSelf: 'stretch', minHeight: 54, borderRadius: 18, alignItems: 'center',
+    justifyContent: 'center', marginTop: 12, backgroundColor: ink},
+  activateText: {fontSize: 17, fontWeight: '600', color: ivory},
 });
