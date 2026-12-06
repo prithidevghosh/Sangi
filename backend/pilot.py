@@ -18,6 +18,7 @@ from . import family
 from .api import Reconciliation
 from .vertex import VertexLive
 from .voice import VoiceSession
+from .whatsapp_review import register_review
 from .message_safety import register_message_safety
 
 PROJECT = os.environ["GOOGLE_CLOUD_PROJECT"]
@@ -49,6 +50,7 @@ def linked_owner(device=Depends(owner)):
 
 register_message_safety(app, linked_owner)
 family.install(app, db, family.installation_id, PROJECT)
+register_review(app, linked_owner, vertex.model, vertex.access_token)
 
 
 class Activation(BaseModel):

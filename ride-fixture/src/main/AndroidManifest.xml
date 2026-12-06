@@ -2,4 +2,7 @@
   <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/>
     <data android:scheme="https" android:host="www.youtube.com" android:path="/watch"/></intent-filter>
   <intent-filter><action android:name="android.intent.action.SEARCH"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
+</activity><activity android:name=".WhatsAppFixture" android:exported="true">
+  <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
+  <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><data android:scheme="https" android:host="wa.me"/></intent-filter>
 </activity><activity android:name=".FocusInterruption" android:exported="true"/></application></manifest>

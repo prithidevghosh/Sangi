@@ -25,6 +25,7 @@ android {
         debug {
             if (phoneDebugKey.isFile()) signingConfig signingConfigs.deviceDebug
             buildConfigField 'String', 'RIDE_PACKAGE', '"com.ubercab"'
+            buildConfigField 'String', 'WHATSAPP_PACKAGE', '"com.whatsapp"'
             buildConfigField 'String', 'YOUTUBE_PACKAGE', '"com.google.android.youtube"'
         }
         release { initWith debug; debuggable false; signingConfig null }
@@ -32,6 +33,7 @@ android {
             initWith debug
             signingConfig signingConfigs.debug
             applicationIdSuffix '.qa'
+            buildConfigField 'String', 'WHATSAPP_PACKAGE', '"in.sanghi.fixture"'
             buildConfigField 'String', 'API_ORIGIN', '"http://127.0.0.1:8790"'
             buildConfigField 'String', 'DEVICE_CREDENTIAL', '"fixture-only"'
             buildConfigField 'String', 'API_CERT', '""'

@@ -26,4 +26,12 @@
   <item type="id" name="time_bar_current_time"/>
   <item type="id" name="player_error_view"/>
   <item type="id" name="player_channel_handle"/>
+  <item type="id" name="conversation_contact_name"/>
+  <item type="id" name="message_text"/>
+  <item type="id" name="date"/>
+  <item type="id" name="status"/>
+  <item type="id" name="send"/>
+  <item type="id" name="entry"/>
+  <item type="id" name="recipients"/>
+  <item type="id" name="link_message_text_entry"/>
 </resources>

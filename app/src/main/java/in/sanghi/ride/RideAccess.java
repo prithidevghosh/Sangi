@@ -6,26 +6,33 @@ import android.view.accessibility.*;
 import java.util.*;
 import java.util.regex.*;
 
-/**
- * Only the foreground ride app is eligible. No coordinate guesses, screen uploads or cross-app
- * clicks.
- */
 public final class RideAccess extends AccessibilityService {
   static RideAccess current;
 
+  WhatsAppSelector selector;
+
   protected void onServiceConnected() {
     var info = getServiceInfo();
-    info.packageNames = new String[] {BuildConfig.RIDE_PACKAGE, BuildConfig.YOUTUBE_PACKAGE};
+    info.packageNames = new String[]{BuildConfig.RIDE_PACKAGE, BuildConfig.YOUTUBE_PACKAGE, TrustedWhatsApp.PACKAGE};
     setServiceInfo(info);
     current = this;
+    selector = new WhatsAppSelector(this);
+    selector.refresh();
   }
 
   public void onDestroy() {
+    if (selector != null) selector.close();
     if (current == this) current = null;
     super.onDestroy();
   }
 
   public void onAccessibilityEvent(AccessibilityEvent e) {
+    if (e != null && selector != null) {
+      boolean whatsapp = TrustedWhatsApp.PACKAGE.contentEquals(str(e.getPackageName()));
+      if (whatsapp) TrustedWhatsApp.schedule(this);
+      if (whatsapp || e.getEventType() == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+          || e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) selector.refresh();
+    }
     if (e == null || !BuildConfig.RIDE_PACKAGE.contentEquals(str(e.getPackageName()))) return;
     int type = e.getEventType();
     var voice = Voice.active;
@@ -39,7 +46,9 @@ public final class RideAccess extends AccessibilityService {
 
   // An AccessibilityNodeInfo can still accept clicks after its activity loses focus.
   // Cross-check the window manager's focused application window before each operation.
-  AccessibilityNodeInfo foregroundRideRoot() {
+  AccessibilityNodeInfo foregroundRideRoot() { return foregroundRoot(BuildConfig.RIDE_PACKAGE); }
+
+  AccessibilityNodeInfo foregroundRoot(String pkg) {
     for (var window : getWindows()) {
       if (window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION
           || !window.isActive()
@@ -48,7 +57,7 @@ public final class RideAccess extends AccessibilityService {
       if (root != null
           && root.refresh()
           && root.isVisibleToUser()
-          && BuildConfig.RIDE_PACKAGE.contentEquals(str(root.getPackageName()))) return root;
+          && pkg.contentEquals(str(root.getPackageName()))) return root;
     }
     return null;
   }
