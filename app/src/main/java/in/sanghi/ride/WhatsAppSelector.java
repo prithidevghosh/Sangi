@@ -143,12 +143,15 @@ final class WhatsAppSelector {
 
   private void choose(int x, int y) {
     if (!selecting) return;
+    boolean fixture = TrustedWhatsApp.PACKAGE.equals("in.sanghi.fixture");
     var root = service.foregroundRoot(TrustedWhatsApp.PACKAGE);
     String selected = null;
     if (root != null && root.getWindowId() == chatWindow && title.equals(chat(root))) {
       for (var old : snapshot) if (old.bounds.contains(x, y))
         for (var now : bubbles(root)) if (now.bounds.equals(old.bounds) && now.text.equals(old.text)) selected = now.text;
     }
+    if (fixture) android.util.Log.d("SangiSelector", "fixture tap " + x + "," + y + " window="
+        + (root == null ? "missing" : root.getWindowId()) + " expected=" + chatWindow + " matched=" + (selected != null));
     close();
     if (selected == null || selected.isBlank() || selected.length() > 12000) {
       Toast.makeText(service, "I couldn’t select that text. Tap Ask Sangi to try again.", Toast.LENGTH_LONG).show();

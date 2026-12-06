@@ -30,7 +30,7 @@ def run(serial, live_gemini=False):
             dump = shell("dumpsys","window","windows")
             for window in re.split(r"(?m)^  Window #", dump)[1:]:
                 if title not in window.splitlines()[0]: continue
-                if "mHasSurface=true" not in window: continue
+                if "mHasSurface=true" not in window or "isReadyForDisplay()=true" not in window: continue
                 frame = re.search(r"(?:mFrame|\bframe)=\[(\d+),(\d+)\]\[(\d+),(\d+)\]", window)
                 if frame and int(frame[3]) > int(frame[1]): return tuple(map(int,frame.groups()))
             time.sleep(.15)
@@ -69,6 +69,16 @@ def run(serial, live_gemini=False):
         shell("input","tap",str((x+r)//2),str((y+b)//2))
         overlay_bounds("Sangi message selection")
         tap(bubble)
+        # Starting uiautomator suppresses the service and destroys its selection layer.
+        # Wait until Android has delivered the tap and focused the review activity.
+        for _ in range(50):
+            focus = next((line for line in shell("dumpsys","window").splitlines() if "mCurrentFocus=" in line), "")
+            if qa + "/in.sanghi.ride.WhatsAppAssessment" in focus: break
+            time.sleep(.1)
+        else:
+            events = shell("logcat","-d","-s","ActivityTaskManager","AndroidRuntime","SangiSelector")
+            diagnostics = [line for line in events.splitlines() if "WhatsAppAssessment" in line or "SangiSelector" in line or "FATAL EXCEPTION" in line]
+            raise AssertionError(f"Review did not open. Tap {bubble.get('bounds')}, shortcut {shortcut}, focus {focus}, events {diagnostics[-8:]}")
         online = message.startswith("Scan this")
         find("Check with Gemini" if online else "Check on this phone",True)
         find(title)

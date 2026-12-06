@@ -38,7 +38,16 @@ def exercise(serial, tls_dir):
     def control(text, tap=False, field=False):
         for _ in range(6):
             adb("shell", "uiautomator", "dump", "/data/local/tmp/activation.xml")
-            nodes = ET.fromstring(adb("shell", "cat", "/data/local/tmp/activation.xml")).iter("node")
+            nodes = list(ET.fromstring(adb("shell", "cat", "/data/local/tmp/activation.xml")).iter("node"))
+            # A cold CI emulator can put the launcher's ANR dialog over first-run activation.
+            labels = {n.get("text") for n in nodes}
+            if labels.intersection({"Quickstep isn't responding", "Pixel Launcher isn't responding"}):
+                close = next((n for n in nodes if n.get("package") == "android" and n.get("text") == "Close app"), None)
+                if close is not None:
+                    x, y, r, b = map(int, re.findall(r"\d+", close.get("bounds")))
+                    adb("shell", "input", "tap", str((x+r)//2), str((y+b)//2))
+                    open_home()
+                    continue
             bounds = next((n.get("bounds") for n in nodes if (n.get("class") == "android.widget.EditText" if field else n.get("text", "").casefold() == text.casefold())
                            and n.get("enabled") == "true" and (not tap or n.get("clickable") == "true")), None)
             if bounds:
@@ -47,7 +56,8 @@ def exercise(serial, tls_dir):
                     adb("shell", "input", "tap", str((x + right) // 2), str((y + bottom) // 2))
                 return
             time.sleep(.2)
-        raise AssertionError("Missing Android control: " + text)
+        focus = [s.strip() for s in adb("shell", "dumpsys", "window").splitlines() if "mCurrentFocus=" in s]
+        raise AssertionError(f"Missing Android control {text}; focus={focus}, visible labels={labels}")
 
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(tls_dir / "cert.pem", tls_dir / "key.pem")
