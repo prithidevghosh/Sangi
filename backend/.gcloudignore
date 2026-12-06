@@ -8,3 +8,4 @@
 !unverified_*.pcm.gz
 !destination_*.pcm.gz
 !clarify_*.pcm.gz
+!requested_*.pcm.gz

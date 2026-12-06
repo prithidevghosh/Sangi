@@ -91,3 +91,37 @@ class ReplyLatencyTest(unittest.IsolatedAsyncioTestCase):
         await self.stream({"inputTranscription": {"text": "Airport"}})
         self.assertFalse(self.session.local_question)
         self.assertEqual(self.session.ride.reply, "Airport")
+
+    async def test_fast_request_receipt_requires_a_successful_correlated_phone_result(self):
+        for action, ok, state in [
+            ("status", False, "searching_driver"), ("submit", True, "final_pickup"),
+            ("quote", True, "searching_driver"), ("status", True, "driver_assigned"),
+        ]:
+            self.session.evidence.observe(action, {"ok": ok, "state": state})
+            self.assertFalse(await self.session.speak_request("en"))
+        self.session.evidence.tool_result("book_ride", {"ok": True, "state": "searching_driver"})
+        self.assertFalse(await self.session.speak_request("en"))
+        self.assertFalse(self.frames())
+        self.session.evidence.observe("submit", {"ok": True, "state": "searching_driver"})
+        self.assertFalse(await self.session.speak_request("bn"))
+        self.assertTrue(await self.session.speak_request("hi-IN"))
+        self.assertFalse(self.session.ride.armed)
+        count = len(self.frames())
+        self.assertGreater(count, 0)
+        await self.stream({"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "AAA="}}]},
+                           "outputTranscription": {"text": "Your booking number is 20."}, "turnComplete": True})
+        self.assertEqual(len(self.frames()), count)
+        self.assertFalse(self.session.audio_buffer)
+        await self.stream({"inputTranscription": {"text": "Which car?"}})
+        self.assertFalse(self.session.request_spoken)
+
+    async def test_driver_watcher_reads_immediately_after_acknowledgement(self):
+        import asyncio
+        self.session.speech_complete.set()
+        self.session.command = AsyncMock(return_value={"ok": True, "state": "driver_assigned",
+            "details": {"driver": "Asha", "car": "Swift", "plate": "KA 01 AB 2345", "eta": "4 minutes"}})
+        self.session.request_spoken = True
+        await asyncio.wait_for(self.session.watch_driver({"ok": True, "state": "searching_driver"}), 0.5)
+        self.session.command.assert_awaited_once_with("status", {})
+        self.assertFalse(self.session.request_spoken)
+        self.assertFalse(self.frames())  # The dynamic driver details still go through speech verification.

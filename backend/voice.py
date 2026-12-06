@@ -42,7 +42,7 @@ step_log = logging.getLogger(__name__ + ".steps")
 step_log.setLevel(logging.INFO)
 
 FARE_AUDIO_GRACE_SECONDS = 6
-TRIP_STATUS_INTERVAL = 4
+TRIP_STATUS_INTERVAL = 2
 TRIP_FIELDS = ("driver", "car", "plate", "eta")
 FARE_TOOLS = {"start_current_pickup", "confirm_pickup_spot", "book_ride", "ride_status", "set_ride_destination", "search_pickup", "search_destination", "confirm_pickup", "confirm_destination", "list_ride_fares", "choose_ride_vehicle"}
 
@@ -74,6 +74,7 @@ class VoiceSession:
         self.media_may_be_playing = False
         self.action_context = False
         self.chat_stream = self.local_question = self.direct_audio = False
+        self.request_spoken = False
         self.last_input_at = 0.0
         self.input_received = asyncio.Event()
         self.pending = {}
@@ -247,6 +248,10 @@ class VoiceSession:
                 self.trip_watch.cancel()
             self.speech_complete.clear()
             self.trip_watch = asyncio.create_task(self.watch_driver(reply))
+        language = args.get("reply_language")
+        if (booking_action or name == "ride_status") and observed and state == "searching_driver":
+            if await self.speak_request(language):
+                reply["instruction"] = "Sangi has spoken the verified request receipt. Wait silently for the rider or the driver update."
         self.completed[ident] = reply
         if len(self.completed) > 128:
             self.completed.pop(next(iter(self.completed)))
@@ -259,6 +264,29 @@ class VoiceSession:
             self.completed[pending] = reply
             await self.respond(pending, waiting_tool, reply)
 
+    async def speak_request(self, language):
+        observation = self.evidence.observation
+        if (not isinstance(language, str) or self.evidence.status != "searching_driver"
+                or observation.get("ok") is not True or observation.get("state") != "searching_driver"
+                or observation.get("action") not in {"submit", "confirm_pickup_spot", "status"}):
+            return False
+        lang = language.lower().split("-")[0]
+        phrases = {"en": "Request sent. Uber is looking for a driver.",
+                   "hi": "रिक्वेस्ट भेज दी है। उबर ड्राइवर ढूँढ रहा है।"}
+        if lang not in phrases:
+            return False
+        self.discard_output()
+        self.request_spoken = True
+        self.ride.armed = False
+        self.ride.reply = ""
+        pcm = gzip.decompress(Path(__file__).with_name("requested_" + lang + ".pcm.gz").read_bytes())
+        await self.play(pcm)
+        await self.trace("reply_timing", path="verified_request", elapsedMs=self.input_elapsed())
+        await self.trace("transcript", speaker="sangi", text=phrases[lang])
+        await self.trace("turn_complete", state=self.ride.state)
+        # Start polling after respond() records this receipt and informs Live.
+        return True
+
     async def watch_driver(self, initial):
         """Read only Uber status after a request. The booking action is never replayed."""
         assigned = initial.get("state") == "driver_assigned"
@@ -269,8 +297,11 @@ class VoiceSession:
                 await asyncio.wait_for(self.speech_complete.wait(), 12)
             except TimeoutError:
                 pass
+            first_poll = True
             while not (assigned and all(announced.get(k) for k in TRIP_FIELDS)):
-                await asyncio.sleep(TRIP_STATUS_INTERVAL)
+                if not first_poll:
+                    await asyncio.sleep(TRIP_STATUS_INTERVAL)
+                first_poll = False
                 try:
                     status = await self.command("status", {})
                 except TimeoutError:
@@ -298,6 +329,7 @@ class VoiceSession:
                     announced.update(changed)
                     update = {"state": state, **changed}
                 self.evidence.tool_result("ride_status", status)
+                self.request_spoken = False
                 await self.trace("ride_update", state=state, fields=list(update))
                 await self.google.send(json.dumps({"realtimeInput": {"text": (
                     "Sangi service update from Uber. Speak this update now, warmly and briefly in the "
@@ -324,7 +356,10 @@ class VoiceSession:
             )
         )
 
-        if (name in FARE_TOOLS or name in SAFETY_TOOLS or name == "youtube") and not result.get("busy"):
+        if self.request_spoken and result.get("state") == "searching_driver":
+            self.clear_fare_speech()
+            self.speech_complete.set()
+        elif (name in FARE_TOOLS or name in SAFETY_TOOLS or name == "youtube") and not result.get("busy"):
             self.clear_fare_speech()
             self.fare_speech = asyncio.create_task(self.ensure_fare_speech(name, result))
 
@@ -467,6 +502,7 @@ class VoiceSession:
                 self.input_received.set()
                 self.last_input_at = time.monotonic()
                 self.chat_stream = self.local_question = self.direct_audio = False
+                self.request_spoken = False
                 self.last_rider_words = (self.last_rider_words + rider)[-180:]
                 self.safety_turn = False
                 if self.diagnostic_id:
@@ -477,11 +513,11 @@ class VoiceSession:
             if msg.get("goAway"):
                 await self.trace("provider_go_away", timeLeft=msg["goAway"].get("timeLeft"))
             calls = msg.get("toolCall", {}).get("functionCalls", [])
-            if self.local_question and not rider:
+            if (self.local_question or self.request_spoken) and not rider:
                 # The rider already heard the server-owned question. A model echo
                 # must neither play nor dispatch a subsequent phone operation.
                 for fc in calls:
-                    await self.respond(fc["id"], fc["name"], error("Wait for the person to answer the destination question.", busy=True))
+                    await self.respond(fc["id"], fc["name"], error("Wait for the person's next request.", busy=True))
                 calls = []
             elif any(fc.get("name") != "begin_reply" for fc in calls):
                 self.action_context = True
@@ -496,7 +532,7 @@ class VoiceSession:
             self.output_words += content.get("outputTranscription", {}).get("text", "")
             for part in content.get("modelTurn", {}).get("parts", []):
                 blob = part.get("inlineData", {})
-                if not blob.get("mimeType", "").startswith("audio/") or self.local_question:
+                if not blob.get("mimeType", "").startswith("audio/") or self.local_question or self.request_spoken:
                     continue
                 self.clear_fare_speech()
                 if self.chat_stream and self.idle_for_chat():

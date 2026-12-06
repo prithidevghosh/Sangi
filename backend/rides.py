@@ -172,7 +172,7 @@ class Ride:
         return {
             "ok": True, "state": self.state, "ticket": self.ticket, "options": self.options,
             "spoken_options": spoken_places(self.options),
-            "instruction": "Ask one short question using spoken_options in order. Mention just the part that "
+            "instruction": "Lead with spoken_options in order, as one short choice question. Omit introductory words. Mention just the part that "
                            "distinguishes each choice. Full options are available for clarification. When the rider names "
                            "a listed option, call confirm_destination with its number. If they also "
                            "ask the price, set fare_only true on that same call.",
@@ -269,7 +269,7 @@ class Ride:
         self.fares = fares
         return {**self.ask("choose_vehicle"), "fares": fares, "pickup": pickup,
                 "destination": self.trip_destination,
-                "instruction": "Answer the price question using the matching Uber labels and amounts. For a missing option, say its price was not visible for this trip. If the rider names a ride to book, call choose_ride_vehicle with its exact label for a verified quote. Wait to ask for booking confirmation until state is review."}
+                "instruction": "Start with the requested Uber labels and exact amounts including paise. Skip the route recap. If they asked for all prices, read them all. For a missing option, say its price was not visible for this trip. If the rider names a ride to book, call choose_ride_vehicle with its exact label for a verified quote. Wait to ask for booking confirmation until state is review."}
 
     def matches_pickup(self, pickup):
         return not self.confirmed_pickup or normalize(pickup) in {
