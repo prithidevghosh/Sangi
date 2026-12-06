@@ -107,6 +107,7 @@ class Ride:
         self.ticket = self.reply = self.challenge = ""
         self.prompt_audio = self.armed = False
         self.options = []
+        self.pickup_question = {}
         self.destination_query = self.confirmed_pickup = ""
         self.vehicle = ""
         self.fare_only = self.can_list_fares = False
@@ -194,10 +195,15 @@ class Ride:
                            "Wait for their answer. Only then confirm the pickup they chose.",
         }
 
-    def need_pickup(self, instruction):
-        return {**self.ask("need_pickup"), "instruction": instruction}
+    def need_pickup(self, instruction, question=None):
+        self.pickup_question = {**self.ask("need_pickup"), "instruction": instruction,
+                                "saved_destination": self.destination_query}
+        if question:
+            self.pickup_question["question_to_ask"] = question
+        return self.pickup_question
 
     async def pickup_matches(self, *, current=False, address=""):
+        self.state = "pickup_lookup"
         if current:
             location = await self.execute("locate_pickup", {})
             if not location.get("ok"):
@@ -207,7 +213,14 @@ class Ride:
         else:
             result = await self.execute("search_pickup", {"address": address})
         if result.get("pickupRequired"):
-            return self.need_pickup("Uber did not show a clear pickup match. Ask for a nearby landmark.")
+            if result.get("waitingFor") in {"trip_planner", "pickup_editor", "leave_previous_pickup_pin", "uber_window"}:
+                question = "I couldn't open Uber’s pickup field. Shall I try opening it again?"
+            elif current:
+                question = "I found your phone’s location, but Uber didn’t show a matching pickup. What nearby landmark should I use?"
+            else:
+                question = "Uber didn’t show a matching pickup. What other nearby landmark should I try?"
+            return self.need_pickup("This search has finished. Ask question_to_ask in the rider’s language. "
+                                    "Keep the saved destination.", question)
         return self.choices(result, "pickup")
 
     async def search_drop(self, command, current=False, edit=False, rider_reports_no_ride=False):
@@ -338,6 +351,10 @@ class Ride:
                 return error("Ask for a destination and search it with fare_only enabled to check this trip’s fares.")
             return await self.read_fares()
         if name == "ride_status":
+            if self.state == "need_pickup" and self.pickup_question:
+                if time.monotonic() >= self.expires:
+                    return self.need_pickup(self.pickup_question["instruction"], self.pickup_question.get("question_to_ask"))
+                return self.pickup_question
             return await self.execute("status", {})
         if name == "stop_task":
             self.reset()
@@ -347,6 +364,11 @@ class Ride:
                 if self.state == "choose_pickup":
                     return self.pending_pickup()
                 return error("Wait for the rider to speak.")
+            if name == "start_current_pickup" and self.state == "choose_pickup":
+                return self.pending_pickup()
+            if name == "start_current_pickup" and self.state == "need_pickup" and self.destination_query:
+                # The destination is already known; this utterance answers the pickup question.
+                return await self.pickup_matches(current=True)
             previous = self.store.operation(self.device)
             recovery_args = {"riderReportsNoRide": True} if reports_no_ride else {}
             if previous:

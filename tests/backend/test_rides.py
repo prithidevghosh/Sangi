@@ -129,6 +129,37 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["state"], state)
             self.assertEqual(self.store.operation("alice"), "earlier-tap")
 
+    async def test_repeat_current_location_retries_pickup_and_keeps_sarjapur(self):
+        replies = [
+            ("search", {"ok": True, "pickupRequired": True}),
+            ("locate_pickup", {"ok": True}),
+            ("search_current_pickup", {"ok": False, "pickupRequired": True, "waitingFor": "trip_planner"}),
+            ("locate_pickup", {"ok": True}),
+            ("search_current_pickup", {"ok": True, "options": ["Market Gate"]}),
+            ("select_pickup", {"ok": True}),
+            ("resume_destination", {"ok": True, "options": ["Sarjapur · Bus Stand"]}),
+        ]
+        async def device(action, args):
+            expected, reply = replies.pop(0)
+            self.assertEqual(action, expected)
+            if action == "resume_destination":
+                self.assertEqual(args["address"], "Sarjapur")
+            return reply
+        self.ride.execute = device
+        self.ride.reply = "current location se Sarjapur tak jana hai"
+        failed = await self.ride.handle("set_ride_destination", {"address": "Sarjapur", "use_current_pickup": True})
+        self.assertEqual(failed["state"], "need_pickup")
+        self.assertIn("pickup field", failed["question_to_ask"])
+        self.assertEqual(await self.ride.handle("ride_status", {}), failed)
+        self.ride.reply = "pickup location current location hai"
+        found = await self.ride.handle("start_current_pickup", {})
+        self.assertEqual(found["saved_destination"], "Sarjapur")
+        self.assertEqual(found["pickup_options"], ["Market Gate"])
+        self.ride.armed, self.ride.reply = True, "हाँ"
+        drop = await self.ride.handle("confirm_pickup", {"number": 1, "ticket": found["ticket"]})
+        self.assertEqual(drop["options"], ["Sarjapur · Bus Stand"])
+        self.assertEqual(replies, [])
+
     async def test_expired_approval(self):
         self.ride.expires = 0
         self.ride.armed = True

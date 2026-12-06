@@ -22,12 +22,12 @@ step_log.setLevel(logging.INFO)
 FARE_AUDIO_GRACE_SECONDS = 6
 TRIP_STATUS_INTERVAL = 4
 TRIP_FIELDS = ("driver", "car", "plate", "eta")
-FARE_TOOLS = {"confirm_pickup_spot", "book_ride", "ride_status", "set_ride_destination", "search_pickup", "search_destination", "confirm_pickup", "confirm_destination", "list_ride_fares", "choose_ride_vehicle"}
+FARE_TOOLS = {"start_current_pickup", "confirm_pickup_spot", "book_ride", "ride_status", "set_ride_destination", "search_pickup", "search_destination", "confirm_pickup", "confirm_destination", "list_ride_fares", "choose_ride_vehicle"}
 
 TRACE_FIELDS = {
     "address", "pickup", "destination", "number", "options", "vehicle", "fare",
     "riderReportsNoRide", "previous_ride_inactive", "pin", "spoken_options", "destination_clarification", "pickup_options", "saved_destination", "destination_search", "question_to_ask",
-    "editDestination", "alreadyDisplayed", "waitingFor", "pickupKept", "canListFares", "fare_only", "fares", "products", "pickupRequired", "state", "message", "ok", "noTap", "changedFare",
+    "plannerTaps", "editDestination", "alreadyDisplayed", "waitingFor", "pickupKept", "canListFares", "fare_only", "fares", "products", "pickupRequired", "state", "message", "ok", "noTap", "changedFare",
     "forcePickup", "use_current_pickup", "available", "instruction", "city", "timezone", "country_code", "region",
 }
 
@@ -46,7 +46,7 @@ class VoiceSession:
         self.trip_watch = None
         self.speech_complete = asyncio.Event()
         self.fare_speech = None
-        self.waiting_fare_calls = set()
+        self.waiting_calls = {}
         self.ready = False
         self.diagnostic_id = diagnostic_id if isinstance(diagnostic_id, str) and re.fullmatch(
             r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", diagnostic_id
@@ -137,10 +137,10 @@ class VoiceSession:
         # Gemini can ask for the fare on a new turn while Uber is still finding
         # the destination. Deliver the outcome to that turn, without repeating
         # a tap or guessing a fare before a drop-off is confirmed.
-        while self.waiting_fare_calls:
-            pending = self.waiting_fare_calls.pop()
+        while self.waiting_calls:
+            pending, waiting_tool = self.waiting_calls.popitem()
             self.completed[pending] = reply
-            await self.respond(pending, "list_ride_fares", reply)
+            await self.respond(pending, waiting_tool, reply)
 
     async def watch_driver(self, initial):
         """Read only Uber status after a request. The booking action is never replayed."""
@@ -273,7 +273,8 @@ class VoiceSession:
                         self.clear_fare_speech()
                         await self.trace("fare_audio_sent")
             cancelled = msg.get("toolCallCancellation", {}).get("ids", [])
-            self.waiting_fare_calls.difference_update(cancelled)
+            for ident in cancelled:
+                self.waiting_calls.pop(ident, None)
             if self.worker and not self.worker.done() and self.worker.get_name() in cancelled:
                 await self.trace("tool_cancelled", callId=self.worker.get_name(), state=self.ride.state)
                 self.worker.cancel()
@@ -282,8 +283,9 @@ class VoiceSession:
                 keep_route = self.ride.interrupt()
                 await self.phone.send_json({"type": "cancel", "keepFareRoute": keep_route,
                                             "keepPickup": self.ride.state == "resume_destination"})
-                while self.waiting_fare_calls:
-                    await self.respond(self.waiting_fare_calls.pop(), "list_ride_fares", error(
+                while self.waiting_calls:
+                    ident, waiting_tool = self.waiting_calls.popitem()
+                    await self.respond(ident, waiting_tool, error(
                         "The lookup was interrupted. Explain this aloud and ask whether to retry."))
             for fc in msg.get("toolCall", {}).get("functionCalls", []):
                 ident, name = fc["id"], fc["name"]
@@ -292,10 +294,16 @@ class VoiceSession:
                 elif self.worker and not self.worker.done():
                     if self.worker.get_name() == ident:
                         continue
-                    if name == "list_ride_fares" and self.ride.state in {
+                    if self.ride.state == "pickup_lookup" and (
+                        name == "ride_status" or (name in {"set_ride_destination", "search_destination"}
+                        and str(fc.get("args", {}).get("address", "")).strip().casefold() == self.ride.destination_query.casefold())
+                    ):
+                        self.waiting_calls[ident] = name
+                        await self.trace("pickup_result_waiting", callId=ident, state=self.ride.state)
+                    elif name == "list_ride_fares" and self.ride.state in {
                         "resume_destination", "fare_lookup", "choose_destination", "choose_vehicle"
                     }:
-                        self.waiting_fare_calls.add(ident)
+                        self.waiting_calls[ident] = name
                         self.ride.fare_only = True
                         await self.trace("fare_request_waiting", callId=ident, state=self.ride.state)
                     else:
