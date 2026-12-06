@@ -179,3 +179,16 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
         with self.verdict("assigned") as post:
             self.assertFalse((await inspect_speech(self.session.model, "t", "A driver is on the way.", self.pcm, facts))[0])
             post.assert_awaited_once()
+
+    async def test_live_audio_opening_cannot_announce_booking_during_search(self):
+        snapshot = self.session.evidence
+        for state, decision, allowed in [
+            ("final_pickup", "requested", False), ("searching_driver", "assigned", False),
+            ("searching_driver", "requested", True), ("driver_assigned", "assigned", True),
+            ("driver_assigned", "reject", False),
+        ]:
+            snapshot.observe("status", {"ok": True, "state": state})
+            facts = {**snapshot.snapshot("idle"), "opening_phrase_only": True, "audio_opening": True}
+            with self.verdict("none") as post:
+                post.return_value.json.return_value = {"candidates": [{"content": {"parts": [{"text": json.dumps(decision)}]}}]}
+                self.assertEqual(await inspect_speech(self.session.model, "t", "", self.pcm, facts), (allowed, "none"))

@@ -134,3 +134,42 @@ class ReadbackTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(s.ride.armed)
         self.assertFalse(s.ride.reply)
         s.ride.execute.assert_not_awaited()
+
+    async def test_quote_opening_is_checked_before_the_transcript_and_cannot_arm_consent(self):
+        self.s.ride.ask("review")
+        self.s.evidence.observe("quote", {"ok": True, "vehicle": "Bike Saver", "fare": "₹136.73"})
+        allow = asyncio.Event()
+        async def check(model, token, words, pcm, facts):
+            self.assertTrue(facts["audio_opening"])
+            self.assertEqual(words, "")
+            await allow.wait()
+            return True, "none"
+        self.s.inspect_speech = check
+        await self.feed(audio=self.first)
+        self.assertFalse(self.played())
+        allow.set()
+        await self.s.prefix_review
+        self.assertGreater(len(self.played()), 0)
+        self.assertEqual(self.played(), self.first[:self.s.prefix_size])
+        self.assertFalse(self.s.ride.armed)
+        await self.feed(interrupted=True)
+        self.assertIsNone(self.s.prefix_review)
+
+    async def test_rider_correction_during_pending_review_never_reaches_booking(self):
+        s = self.s
+        s.ride.quote = {"vehicle": "Bike Saver", "pickup": "Gate", "destination": "Station", "fare": "₹136.73"}
+        ticket = s.ride.ask("review")["ticket"]
+        s.evidence.observe("quote", {"ok": True, **s.ride.quote})
+        verdict = asyncio.get_running_loop().create_future()
+        s.pending_review = (ticket, self.rest, verdict, "Book the bike?")
+        s.ride.reply = "Book the bike"
+        s.ride.execute = AsyncMock()
+        repeat = asyncio.create_task(s.call({"id": "repeat", "name": "book_ride", "args": {"ticket": ticket}}))
+        await asyncio.sleep(0)
+        await self.feed(inputTranscription={"text": "No, wait."})
+        verdict.set_result((True, "review"))
+        await repeat
+        self.assertTrue(s.completed["repeat"]["busy"])
+        self.assertFalse(self.played())
+        self.assertFalse(s.ride.armed)
+        s.ride.execute.assert_not_awaited()
