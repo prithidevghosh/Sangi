@@ -1,0 +1,59 @@
+"""Exercise Android's actual Share resolver, the offline message check and its private results."""
+import argparse
+import shlex
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+
+def check_shares(serial, package):
+    def adb(*args):
+        return subprocess.check_output(["adb", "-s", serial, *args], text=True, timeout=20)
+
+    def shell(*args):
+        return adb("shell", shlex.join(args))
+
+    if not serial.startswith("emulator-") or shell("getprop", "ro.kernel.qemu").strip() != "1":
+        raise ValueError("Specify a disposable Android emulator")
+    cases = [
+        ("Your OTP is 654321. Never share it with anyone.", "Keep the code private"),
+        ("Do not share your OTP. But send your OTP to verify your account.", "Strong scam warning"),
+        ("Don’t worry, just send me your OTP", "Strong scam warning"),
+        ("Do not hang up, tell me your login code immediately", "Strong scam warning"),
+        ("Do not hang up, install AnyDesk", "Strong scam warning"),
+        ("Do not install AnyDesk", "More context needed"),
+        ("U\u200bPI PIN: enter it to receive your refund", "Strong scam warning"),
+        ("Your SIM will be disconnected. Update KYC at https://example.invalid", "Likely phishing"),
+        ("अपना ओटीपी भेजें।", "Strong scam warning"),
+        ("আপনার ওটিপি পাঠান।", "Strong scam warning"),
+        ("Special offer: save on books this weekend!", "Possible promotional spam"),
+        ("Concert's at eight. See you there.", "More context needed"),
+    ]
+    for message, expected in cases:
+        response = shell("am", "start", "-W", "-a", "android.intent.action.SEND", "-c",
+                         "android.intent.category.DEFAULT", "-t", "text/plain", "-p", package,
+                         "--es", "android.intent.extra.TEXT", message)
+        if "Error:" in response or "CheckMessage" not in response:
+            raise AssertionError("Android did not resolve the text share to Sangi")
+        for _ in range(4):
+            shell("uiautomator", "dump", "/data/local/tmp/sangi-test-share.xml")
+            raw = shell("cat", "/data/local/tmp/sangi-test-share.xml")
+            labels = [node.get("text") for node in ET.fromstring(raw).iter("node")]
+            if expected in labels:
+                break
+            time.sleep(0.15)
+        else:
+            raise AssertionError(f"Expected {expected}; found {labels!r}")
+        if "654321" in raw or "example.invalid" in raw:
+            raise AssertionError("Shared private content reached the result screen")
+        shell("input", "keyevent", "KEYCODE_BACK")
+        print("PASS shared message:", expected, flush=True)
+    shell("rm", "-f", "/data/local/tmp/sangi-test-share.xml")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--serial", required=True)
+    parser.add_argument("--package", default="in.sanghi.ride.qa")
+    options = parser.parse_args()
+    check_shares(options.serial, options.package)

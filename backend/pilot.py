@@ -17,6 +17,7 @@ from websockets.exceptions import WebSocketException
 from .api import Reconciliation
 from .vertex import VertexLive
 from .voice import VoiceSession
+from .message_safety import register_message_safety
 
 PROJECT = os.environ["GOOGLE_CLOUD_PROJECT"]
 vertex = VertexLive(PROJECT, os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1"))
@@ -38,6 +39,9 @@ def owner(credentials=Depends(auth)):
         if db.collection("sangi_testers").document(ident).get().exists:
             return ident
     raise HTTPException(401, "Invalid tester credential")
+
+
+register_message_safety(app, owner)
 
 
 class Activation(BaseModel):

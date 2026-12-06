@@ -18,6 +18,7 @@ from websockets.exceptions import WebSocketException
 from .store import BookingStore
 from google.auth.exceptions import GoogleAuthError
 from .voice import VoiceSession
+from .message_safety import register_message_safety
 
 
 class Reconciliation(BaseModel):
@@ -51,6 +52,8 @@ def create_app(*, devices, access_token, db, upstream, model):
         if not identity:
             raise HTTPException(401, "Invalid device credential")
         return identity
+
+    register_message_safety(app, device)
 
     def prune():
         for ident, s in list(sessions.items()):
