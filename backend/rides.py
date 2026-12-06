@@ -104,6 +104,13 @@ class Ride:
         self.armed = self.prompt_audio = False
         self.state = "idle"
 
+    def interrupt(self):
+        keep_route = self.can_list_fares and self.state in {"fare_lookup", "choose_vehicle", "review"}
+        self.reset()
+        if keep_route:
+            self.state = "fare_lookup"
+        return keep_route
+
     def ask(self, state):
         self.reset()
         self.state = state
@@ -305,12 +312,12 @@ class Ride:
                 self.confirmed_pickup = chosen
                 return await self.search_drop("resume_destination")
             seen = await self.execute(
-                "select", {"destination": chosen, "options": self.options}
+                "select", {"destination": chosen, "options": self.options, "readFaresAfterSelect": True}
             )
             if not seen.get("ok"):
                 return seen
             offers = seen.get("products")
-            if not labels(offers, 32):
+            if seen.get("canListFares") is not True and not labels(offers, 32):
                 return error("Uber did not show identifiable ride options.")
 
             self.trip_destination = chosen

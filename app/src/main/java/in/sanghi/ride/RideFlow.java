@@ -64,6 +64,12 @@ final class RideFlow {
     else stage = Stage.IDLE;
   }
 
+  void cancelCommand(boolean keepFareRoute) {
+    boolean readable = keepFareRoute && (stage == Stage.SELECTING || stage == Stage.REVIEW);
+    pause();
+    if (readable && stage == Stage.IDLE) stage = Stage.SELECTING;
+  }
+
   void finishError(Reply cb, String why) {
     generation++;
     stage = prefs.getBoolean("pending", false) ? Stage.UNCERTAIN : Stage.IDLE;
@@ -317,6 +323,12 @@ final class RideFlow {
       return;
     }
     stage = Stage.SELECTING;
+    if (a.optBoolean("readFaresAfterSelect")) {
+      // The fare reader waits for this exact route and its prices together.
+      // A slow-loading sheet should not erase a destination already tapped.
+      cb.send(json("ok", true, "canListFares", true));
+      return;
+    }
     await(
         15000,
         () -> {

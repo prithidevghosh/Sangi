@@ -83,6 +83,19 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["vehicle"], "Uber Moto")
 
+    async def test_interrupted_fare_lookup_can_be_retried_without_selecting_addresses_again(self):
+        async def device(command, args):
+            self.assertEqual((command, args), ("list_fares", {"destination": "Museum"}))
+            return {"ok": True, "pickup": "Gate", "destination": "Museum", "fares": {"Moto": "₹80"}}
+
+        self.ride.execute = device
+        self.ride.trip_destination = "Museum"
+        self.ride.can_list_fares = True
+        old_review = self.ride.ask("review")["ticket"]
+        self.assertTrue(self.ride.interrupt())
+        self.assertFalse((await self.ride.handle("book_ride", {"ticket": old_review}))["ok"])
+        self.assertEqual((await self.ride.handle("list_ride_fares", {}))["fares"], {"Moto": "₹80"})
+
     async def test_price_comparison_refreshes_fares_and_revokes_old_booking_ticket(self):
         trip = "Museum"
         prices = {"Auto": "₹125", "Uber Moto": "₹74", "Go Sedan": "₹280"}

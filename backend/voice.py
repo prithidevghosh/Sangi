@@ -94,10 +94,10 @@ class VoiceSession:
             else:
                 reply = await self.ride.handle(name, args)
         except (TimeoutError, KeyError, TypeError, ValueError):
-            self.ride.reset()
-            reply = error(
-                "The phone could not verify the action. Check Uber before trying again."
-            )
+            if self.ride.interrupt():
+                reply = error("I couldn’t read Uber’s fares in time. Ask me to check this trip again.")
+            else:
+                reply = error("The phone could not verify the action. Check Uber before trying again.")
         self.completed[ident] = reply
         if len(self.completed) > 128:
             self.completed.pop(next(iter(self.completed)))
@@ -180,8 +180,8 @@ class VoiceSession:
             if self.worker and not self.worker.done() and self.worker.get_name() in cancelled:
                 await self.trace("tool_cancelled", callId=self.worker.get_name(), state=self.ride.state)
                 self.worker.cancel()
-                self.ride.reset()
-                await self.phone.send_json({"type": "cancel"})
+                keep_route = self.ride.interrupt()
+                await self.phone.send_json({"type": "cancel", "keepFareRoute": keep_route})
             for fc in msg.get("toolCall", {}).get("functionCalls", []):
                 ident, name = fc["id"], fc["name"]
                 if ident in self.completed:
