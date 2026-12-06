@@ -33,11 +33,15 @@ class FamilyDeviceAccess(unittest.TestCase):
         self.assertEqual(client.post("/v1/family/device", json={"code": code}).json()["member"], member.id)
         self.assertEqual(another.post("/v1/family/device", json={"code": code}).status_code, 404)
         self.assertEqual(client.post("/v1/voice/sessions").status_code, 201)
-        event = {"kind":"ride", "at":123, "id":str(uuid4()), "member":member.id}
+        event = {"kind":"ride", "action":"ride_assigned", "at":123, "id":str(uuid4()), "member":member.id}
         for _ in range(2):
             self.assertEqual(client.post("/v1/family/activity", json=event).status_code, 200)
         self.assertEqual(another.post("/v1/family/activity", json=event).status_code, 409)
-        self.assertEqual(len(list(member.collection("activity").stream())), 1)
+        rows = list(member.collection("activity").stream())
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].to_dict()["app"], "Uber")
+        self.assertEqual(rows[0].to_dict()["action"], "ride_assigned")
+        self.assertEqual(client.post("/v1/family/activity", json={**event, "action":"message_check"}).status_code, 422)
         self.assertEqual(client.delete("/v1/family/device").status_code, 200)
         self.assertFalse(db.collection("sangi_leases").document(device).get().exists)
         self.assertEqual(client.post("/v1/voice/sessions").status_code, 403)

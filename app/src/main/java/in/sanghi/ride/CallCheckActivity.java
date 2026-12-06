@@ -33,6 +33,7 @@ public final class CallCheckActivity extends Activity {
 
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
+    if (state == null) FamilyEvent.record(this, "call", "call_check");
     setTitle("Check this call");
   }
 
@@ -77,7 +78,7 @@ public final class CallCheckActivity extends Activity {
   }
 
   private void choice(String label, String category) {
-    button(label, false, () -> { CallProtection.report(this, category); render(); });
+    button(label, false, () -> { CallProtection.report(this, category); FamilyEvent.record(this, "call", "call_report"); render(); });
   }
 
   private void render() {

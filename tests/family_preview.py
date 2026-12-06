@@ -30,7 +30,7 @@ def verified(token, _request, audience):
 def fixture_phone(credentials=Depends(family.bearer)):
     if not credentials or credentials.credentials != "fixture-only":
         raise HTTPException(401)
-    return "emulator-phone"
+    return os.getenv("SANGI_TEST_PHONE", "emulator-phone")
 
 
 family.install(app, firestore.Client(project=PROJECT), fixture_phone, PROJECT, verify=verified)

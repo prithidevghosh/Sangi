@@ -113,7 +113,7 @@ public final class FamilySharing extends Activity {
         .setMessage("You will appear as " + invite.optString("member")
             + ". They will see when you use Sangi for voice, rides, YouTube and safety checks. They see the app, action and time. Your words, addresses, message text and codes stay out of the family journal. You can leave here at any time.")
         .setNegativeButton("Cancel", null)
-        .setPositiveButton("Start sharing", (dialog, which) -> request("POST", "/device", body, joined -> { remember(joined); finish(); }))
+        .setPositiveButton("Start sharing", (dialog, which) -> request("POST", "/device", body, joined -> { remember(joined); FamilyEvent.record(this, "sangi", "joined"); finish(); }))
         .show());
   }
 

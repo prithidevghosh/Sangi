@@ -68,7 +68,8 @@ def trace_fields(values):
 
 
 class VoiceSession:
-    def __init__(self, phone, provider, token, model, device, store, diagnostic_id=None):
+    def __init__(self, phone, provider, token, model, device, store, diagnostic_id=None, family_journal=False):
+        self.family_journal = family_journal
         self.phone, self.provider, self.token = phone, provider, token
         self.model = model
         self.ride = Ride(device, store, self.command)
@@ -322,6 +323,15 @@ class VoiceSession:
         if len(self.completed) > 128:
             self.completed.pop(next(iter(self.completed)))
         await self.respond(ident, name, reply)
+        if self.family_journal:
+            event = {"assess_message": ("message", "message_check"), "get_current_date": ("voice", "date"),
+                     "get_current_weather": ("voice", "weather")}.get(name)
+            if name == "youtube":
+                event = {"routine_saved": ("youtube", "routine_saved"),
+                         "routine_removed": ("youtube", "routine_deleted")}.get(reply.get("state"))
+            if event:
+                await self.phone.send_json({"type": "journal", "kind": event[0], "action": event[1],
+                                            "verified": reply.get("ok") is True})
         # Gemini can ask for the fare on a new turn while Uber is still finding
         # the destination. Deliver the outcome to that turn, without repeating
         # a tap or guessing a fare before a drop-off is confirmed.

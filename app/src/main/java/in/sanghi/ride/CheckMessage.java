@@ -78,7 +78,7 @@ public final class CheckMessage extends Activity {
     } catch (java.io.IOException | org.json.JSONException ignored) {
       policy = new JSONArray();
     }
-    if (saved == null) FamilyEvent.record(this, "message");
+    if (saved == null) FamilyEvent.record(this, "message", "message_check");
     render();
   }
 

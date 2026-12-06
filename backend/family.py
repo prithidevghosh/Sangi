@@ -1,5 +1,6 @@
 """Phone-verified family accounts and explicitly paired Sangi installations."""
 import hashlib
+import json
 import os
 import re
 import secrets
@@ -33,8 +34,13 @@ class Invite(BaseModel):
     code: str = Field(pattern=r"^[A-Z2-9]{12}$")
 
 
+ACTIONS = json.loads(Path(__file__).with_name("family_actions.json").read_text())
+
+
 class Activity(BaseModel):
-    kind: Literal["voice", "ride", "youtube", "message", "call"]
+    kind: Literal["voice", "ride", "youtube", "message", "call", "sangi"]
+    action: str | None = Field(default=None, max_length=40)
+    verified: bool = True
     at: int = Field(ge=0)
     id: UUID
     member: str = Field(pattern=r"^[A-Za-z0-9]{20}$")
@@ -107,7 +113,12 @@ def install(app, db, device_owner, project, verify=verify_firebase_token):
             data = member.to_dict()
             members.append({"id": member.id, **data})
             query = member.reference.collection("activity").where("at", ">=", start).where("at", "<", end)
-            events.extend({"member": member.id, **row.to_dict()} for row in query.stream())
+            for row in query.stream():
+                event = row.to_dict()
+                entry = ACTIONS.get(event.get("action"))
+                if entry:
+                    event["title"] = entry[2]
+                events.append({"member": member.id, **event})
         return {"profile": family.get().to_dict(), "members": members,
                 "events": sorted(events, key=lambda row: row["at"], reverse=True)}
 
@@ -178,6 +189,12 @@ def install(app, db, device_owner, project, verify=verify_firebase_token):
 
     @app.post("/v1/family/activity")
     def record(body: Activity, device=Depends(device_owner)):
+        fields = {"at": min(body.at, int(time.time())), "kind": body.kind}
+        if body.action is not None:
+            entry = ACTIONS.get(body.action)
+            if not entry or entry[0] != body.kind:
+                raise HTTPException(422, "Unknown journal action for this category.")
+            fields.update(action=body.action, app=entry[1], verified=body.verified)
         @firestore.transactional
         def write(tx):
             link = devices.document(device).get(transaction=tx).to_dict()
@@ -186,7 +203,7 @@ def install(app, db, device_owner, project, verify=verify_firebase_token):
             member = families.document(link["family"]).collection("members").document(link["member"])
             event = member.collection("activity").document(str(body.id))
             if not event.get(transaction=tx).exists:
-                tx.create(event, {"at": min(body.at, int(time.time())), "kind": body.kind})
+                tx.create(event, fields)
         write(db.transaction())
         return {"saved": True}
 

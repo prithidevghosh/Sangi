@@ -36,6 +36,7 @@ final class TeachChannel {
         .setNegativeButton("Cancel", (d, which) -> activity.finish())
         .setPositiveButton("Use channel", (d, which) -> {
           activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("source", channel).apply();
+          FamilyEvent.record(activity, "youtube", "channel");
           activity.finish();
         }).show();
   }

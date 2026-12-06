@@ -66,6 +66,7 @@ public final class Home extends Activity {
     super.onCreate(b);
     getSharedPreferences("vault", 0).edit().clear().apply();
     serif = Typeface.createFromAsset(getAssets(), "type/InstrumentSerif-Regular.ttf");
+    if (b == null) FamilyEvent.record(this, "sangi", OPEN_SETTINGS.equals(getIntent().getAction()) ? "settings" : "opened");
     if (OPEN_SETTINGS.equals(getIntent().getAction())) {
       preferences = new CompanionSettings(this);
       setContentView(preferences.screen());

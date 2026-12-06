@@ -14,10 +14,15 @@ import org.json.JSONObject;
 public final class FamilyEvent extends Worker {
   public FamilyEvent(Context context, WorkerParameters params) { super(context, params); }
 
-  static void record(Context context, String kind) {
+  static void record(Context context, String kind, String action) {
+    record(context, kind, action, true);
+  }
+
+  static void record(Context context, String kind, String action, boolean verified) {
     String member = context.getSharedPreferences("family", 0).getString("member", "");
     if (member.isEmpty()) return;
     Data data = new Data.Builder().putString("member", member).putString("kind", kind)
+        .putString("action", action).putBoolean("verified", verified)
         .putLong("at", System.currentTimeMillis() / 1000).build();
     WorkManager.getInstance(context).enqueue(new OneTimeWorkRequest.Builder(FamilyEvent.class)
         .setInputData(data).setConstraints(new Constraints.Builder()
@@ -30,8 +35,10 @@ public final class FamilyEvent extends Worker {
     if (!getApplicationContext().getSharedPreferences("family", 0)
         .getString("member", "").equals(member)) return Result.success();
     try {
-      Backend.request("POST", "/v1/family/activity", new JSONObject().put("member", member)
-          .put("at", data.getLong("at", 0)).put("kind", data.getString("kind")).put("id", getId().toString()));
+      JSONObject event = new JSONObject().put("member", member)
+          .put("at", data.getLong("at", 0)).put("kind", data.getString("kind")).put("id", getId().toString());
+      if (data.getString("action") != null) event.put("action", data.getString("action")).put("verified", data.getBoolean("verified", true));
+      Backend.request("POST", "/v1/family/activity", event);
       return Result.success();
     } catch (Backend.ResponseError e) {
       return e.status == 429 || e.status >= 500 ? Result.retry() : Result.failure();
