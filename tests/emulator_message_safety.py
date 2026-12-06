@@ -1,5 +1,6 @@
 """Exercise Android's actual Share resolver, the offline message check and its private results."""
 import argparse
+import re
 import shlex
 import subprocess
 import time
@@ -15,6 +16,8 @@ def check_shares(serial, package):
 
     if not serial.startswith("emulator-") or shell("getprop", "ro.kernel.qemu").strip() != "1":
         raise ValueError("Specify a disposable Android emulator")
+    shell("input", "keyevent", "KEYCODE_WAKEUP")
+    shell("wm", "dismiss-keyguard")
     cases = [
         ("Your OTP is 654321. Never share it with anyone.", "Keep the code private"),
         ("Do not share your OTP. But send your OTP to verify your account.", "Strong scam warning"),
@@ -38,7 +41,14 @@ def check_shares(serial, package):
         for _ in range(4):
             shell("uiautomator", "dump", "/data/local/tmp/sangi-test-share.xml")
             raw = shell("cat", "/data/local/tmp/sangi-test-share.xml")
-            labels = [node.get("text") for node in ET.fromstring(raw).iter("node")]
+            nodes = list(ET.fromstring(raw).iter("node"))
+            labels = [node.get("text") for node in nodes]
+            if any(x in labels for x in ("Quickstep isn't responding", "Pixel Launcher isn't responding")):
+                close = next((n for n in nodes if n.get("package") == "android" and n.get("text") == "Close app"), None)
+                if close is not None:
+                    x1, y1, x2, y2 = map(int, re.findall(r"\d+", close.get("bounds")))
+                    shell("input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+                    continue
             if expected in labels:
                 break
             time.sleep(0.15)
