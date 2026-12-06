@@ -16,3 +16,8 @@ __pycache__/
 /reference.md
 
 /.venv/
+
+# Generated files left on machines upgraded from the previous Android client.
+.expo/
+/mobile/android/
+/mobile/dist/
