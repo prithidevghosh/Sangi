@@ -155,6 +155,7 @@ class Ride:
     async def read_fares(self):
         self.reset()  # A price inquiry invalidates any earlier booking approval.
         self.fares = {}
+        self.state = "fare_lookup"
         seen = await self.execute("list_fares", {"destination": self.trip_destination})
         if not seen.get("ok"):
             return seen
@@ -203,7 +204,7 @@ class Ride:
 
     async def handle(self, name, args):
         if name == "list_ride_fares":
-            if self.state not in {"choose_vehicle", "review"} or not self.can_list_fares:
+            if self.state not in {"choose_vehicle", "review", "fare_lookup"} or not self.can_list_fares:
                 return error("Ask for a destination and search it with fare_only enabled to check this trip’s fares.")
             return await self.read_fares()
         if name == "ride_status":
@@ -239,7 +240,7 @@ class Ride:
             "search_pickup": "choose_pickup" if self.state == "choose_pickup" else "need_pickup",
             "confirm_pickup": "choose_pickup",
             "confirm_destination": "choose_destination",
-            "choose_ride_vehicle": "choose_vehicle",
+            "choose_ride_vehicle": "review" if self.state == "review" else "choose_vehicle",
             "book_ride": "review",
         }.get(name)
         if (
@@ -272,6 +273,13 @@ class Ride:
         self.reply = ""
         self.armed = False
         if name == "choose_ride_vehicle":
+            if self.state == "review":
+                if not self.can_list_fares:
+                    self.reset()
+                    return error("Update Sangi on this phone to switch vehicles for this trip.")
+                menu = await self.read_fares()
+                if not menu.get("ok"):
+                    return menu
             product = match_product(args.get("vehicle"), self.fares)
             if not product:
                 return await self.read_fares()

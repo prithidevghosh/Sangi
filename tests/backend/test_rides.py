@@ -115,6 +115,23 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(denied["ok"])
         self.assertNotIn("submit", self.actions)
 
+    async def test_switch_from_auto_review_reads_new_vehicle_before_approval(self):
+        async def device(command, args):
+            self.actions.append(command)
+            if command == "list_fares":
+                return {"ok": True, "destination": "Museum", "pickup": "Gate",
+                        "fares": {"Auto": "₹100", "Uber Moto": "₹70"}}
+            self.assertEqual((command, args["vehicle"]), ("quote", "Uber Moto"))
+            return {"ok": True, **args, "pickup": "Gate", "fare": "₹70"}
+
+        self.ride.execute = device
+        self.ride.trip_destination, self.ride.can_list_fares = "Museum", True
+        self.ride.reply, self.ride.armed = "switch to bike", True
+        next_review = await self.ride.handle("choose_ride_vehicle", {"ticket": self.ticket, "vehicle": "bike"})
+        self.assertEqual(next_review["fare"], "₹70")
+        self.assertNotEqual(next_review["ticket"], self.ticket)
+        self.assertEqual(self.actions, ["list_fares", "quote"])
+
     async def test_unlisted_vehicle_never_substitutes_auto(self):
         async def device(command, args):
             self.assertEqual(command, "list_fares")

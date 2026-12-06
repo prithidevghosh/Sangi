@@ -201,7 +201,7 @@
               "properties": {
                 "ticket": {
                   "type": "STRING",
-                  "description": "Current choose_vehicle ticket"
+                  "description": "Current choose_vehicle or review ticket"
                 },
                 "vehicle": {
                   "type": "STRING",
