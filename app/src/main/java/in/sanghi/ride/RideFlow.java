@@ -25,7 +25,7 @@ final class RideFlow {
   final Context ctx;
   final Handler loop = new Handler(Looper.getMainLooper());
   final SharedPreferences prefs;
-  Stage stage;
+  volatile Stage stage;
   int generation;
   String query = "", chosen = "", pickup = "", fare = "", product = "";
   List<String> shown = List.of();

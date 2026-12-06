@@ -6,6 +6,7 @@ import android.media.*;
 import android.media.audiofx.AcousticEchoCanceler;
 import android.os.*;
 import android.util.Base64;
+import android.util.Log;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -22,7 +23,10 @@ final class LiveSession extends WebSocketListener {
   volatile boolean ready;
   volatile AudioRecord mic;
   volatile AudioTrack speaker;
-  volatile long muteUntil;
+  volatile long playbackUntil;
+  boolean heardUser;
+  static final String TAG = "SangiLive";
+  static final String LISTENING = "Listening · pause after speaking for a reply";
   volatile WebSocket ws;
 
   LiveSession(Voice v, RideFlow f) {
@@ -47,6 +51,7 @@ final class LiveSession extends WebSocketListener {
   }
 
   void open() {
+    startAudio();
     main.postDelayed(this::watch, 1500);
     Backend.http
         .dispatcher()
@@ -98,11 +103,15 @@ final class LiveSession extends WebSocketListener {
                 () -> {
                   if (!ready && !closed.get()) {
                     ready = true;
-                    owner.caption = "Listening · speak naturally";
-                    startAudio();
+                    owner.caption = LISTENING;
+                    Log.i(TAG, "Gemini Live connected");
                   }
                 });
-        case "activity" -> main.post(() -> activityAt = SystemClock.elapsedRealtime());
+        case "activity" -> main.post(() -> {
+          activityAt = SystemClock.elapsedRealtime();
+          if (!heardUser) Log.i(TAG, "Gemini detected input speech");
+          heardUser = true;
+        });
         case "interrupt" -> flushAudio();
         case "audio" -> {
           if (!audioQueue.offer(Base64.decode(packet.getString("data"), Base64.DEFAULT)))
@@ -141,6 +150,20 @@ final class LiveSession extends WebSocketListener {
     if (!closed.get() && ws != null) ws.send(p.toString());
   }
 
+  // Used only to decide whether to greet. Every live microphone frame goes to Gemini.
+  static boolean hasVoiceLevel(byte[] pcm, int size) {
+    long energy = 0;
+    for (int i = 0; i + 1 < size; i += 2) {
+      int sample = (short) ((pcm[i] & 255) | (pcm[i + 1] << 8));
+      energy += (long) sample * sample;
+    }
+    return energy > (long) (size / 2) * 180 * 180;
+  }
+
+  void sendAudio(byte[] pcm, int size) {
+    send(json("type", "audio", "data", Base64.encodeToString(pcm, 0, size, Base64.NO_WRAP)));
+  }
+
   void startAudio() {
     new Thread(
             () -> {
@@ -165,25 +188,45 @@ final class LiveSession extends WebSocketListener {
                         AudioFormat.ENCODING_PCM_16BIT,
                         size);
                 mic = rec;
+                boolean echoEnabled = false;
                 if (AcousticEchoCanceler.isAvailable()) {
-                  echo = AcousticEchoCanceler.create(rec.getAudioSessionId());
-                  if (echo != null) echo.setEnabled(true);
+                  try {
+                    echo = AcousticEchoCanceler.create(rec.getAudioSessionId());
+                    if (echo != null) {
+                      echo.setEnabled(true);
+                      echoEnabled = echo.getEnabled();
+                    }
+                  } catch (RuntimeException ignored) {
+                    // Devices without a usable echo canceller use the playback guard below.
+                  }
                 }
                 rec.startRecording();
-                byte[] buf = new byte[1280];
+                Log.i(TAG, "Microphone started, echo cancellation=" + echoEnabled);
+                byte[] buf = new byte[1280]; // 40 ms at 16 kHz.
+                ArrayDeque<byte[]> connecting = new ArrayDeque<>();
+                boolean spokeWhileConnecting = false;
+                boolean firstFrame = true;
                 while (!closed.get()) {
                   int n = rec.read(buf, 0, buf.length);
                   if (n < 0) throw new IllegalStateException();
                   if (n == 0) continue;
-                  // Keep silence timing while the speaker is active; never feed Sangi's spoken
-                  // "yes" back as the rider.
-                  if (SystemClock.elapsedRealtime() < muteUntil) Arrays.fill(buf, 0, n, (byte) 0);
-                  send(
-                      json(
-                          "type",
-                          "audio",
-                          "data",
-                          Base64.encodeToString(buf, 0, n, Base64.NO_WRAP)));
+                  if (!ready) {
+                    if (connecting.size() == 500) connecting.removeFirst();
+                    connecting.addLast(Arrays.copyOf(buf, n));
+                    spokeWhileConnecting |= hasVoiceLevel(buf, n);
+                    continue;
+                  }
+                  if (firstFrame) {
+                    firstFrame = false;
+                    if (!spokeWhileConnecting && !hasVoiceLevel(buf, n)) send(json("type", "greet"));
+                    for (byte[] frame : connecting) sendAudio(frame, frame.length);
+                    connecting.clear();
+                  }
+                  // Protect ride confirmations from speaker echo. Outside a ride, an
+                  // echo-cancelled microphone stays live so the user can interrupt.
+                  if ((!echoEnabled || flow.stage != RideFlow.Stage.IDLE)
+                      && SystemClock.elapsedRealtime() < playbackUntil) Arrays.fill(buf, 0, n, (byte) 0);
+                  sendAudio(buf, n);
                 }
               } catch (Exception e) {
                 if (!closed.get())
@@ -215,7 +258,7 @@ final class LiveSession extends WebSocketListener {
                     new AudioTrack.Builder()
                         .setAudioAttributes(
                             new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
                                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                                 .build())
                         .setAudioFormat(
@@ -228,10 +271,27 @@ final class LiveSession extends WebSocketListener {
                         .build();
                 speaker = track;
                 track.play();
+                boolean speaking = false;
+                boolean loggedPlayback = false;
                 while (!closed.get()) {
+                  if (!loggedPlayback && track.getPlaybackHeadPosition() > 0) {
+                    Log.i(TAG, "Gemini audio played on Android output");
+                    loggedPlayback = true;
+                  }
                   byte[] data = audioQueue.poll(150, TimeUnit.MILLISECONDS);
-                  if (data == null) continue;
-                  muteUntil = SystemClock.elapsedRealtime() + data.length / 48 + 220;
+                  if (data == null) {
+                    if (speaking && SystemClock.elapsedRealtime() >= playbackUntil) {
+                      speaking = false;
+                      owner.caption = LISTENING;
+                    }
+                    continue;
+                  }
+                  if (!speaking) {
+                    speaking = true;
+                    owner.caption = "Sangi is speaking";
+                    Log.i(TAG, "Gemini reply audio received");
+                  }
+                  playbackUntil = SystemClock.elapsedRealtime() + data.length / 48 + 220;
                   int off = 0;
                   while (off < data.length && !closed.get()) {
                     int n = track.write(data, off, data.length - off);
@@ -265,7 +325,7 @@ final class LiveSession extends WebSocketListener {
         } catch (Exception ignored) {
         }
     }
-    muteUntil = 0;
+    playbackUntil = 0;
   }
 
   public void onFailure(WebSocket w, Throwable e, Response r) {

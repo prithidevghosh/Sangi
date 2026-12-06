@@ -6,7 +6,7 @@ import android.os.*;
 
 public final class Voice extends Service {
   static Voice active;
-  String caption = "Connecting to Sangi…";
+  volatile String caption = "Connecting · you can start speaking";
   LiveSession live;
   RideFlow flow;
 

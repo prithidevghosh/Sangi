@@ -65,7 +65,7 @@ export default function App() {
 
   const activation = ride?.needsInvite;
   const disabled = busy || !ride || (activation && !validInviteLength);
-  const label = activation ? 'Activate this phone' : ride?.listening ? 'End voice session' : 'Talk to Sangi';
+  const label = activation ? 'Activate this phone' : ride?.listening ? 'End conversation' : 'Talk to Sangi';
   const hint = activation ? 'Enter the full tester invite code you received to activate this phone.'
     : ride?.listening ? ride.caption : (ride?.detail || '');
 
