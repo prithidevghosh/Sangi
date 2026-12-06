@@ -14,6 +14,7 @@ from fastapi.security import HTTPBearer
 from google.api_core.exceptions import AlreadyExists
 from google.cloud import firestore
 from websockets.exceptions import WebSocketException
+from . import family
 from .api import Reconciliation
 from .vertex import VertexLive
 from .voice import VoiceSession
@@ -42,6 +43,7 @@ def owner(credentials=Depends(auth)):
 
 
 register_message_safety(app, owner)
+family.install(app, db, owner, PROJECT)
 
 
 class Activation(BaseModel):

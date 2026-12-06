@@ -1,0 +1,169 @@
+"""Phone-verified family accounts and explicitly paired Sangi installations."""
+import hashlib
+import os
+import secrets
+import time
+from pathlib import Path
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import Depends, HTTPException, Query
+from fastapi.security import HTTPBearer
+from fastapi.staticfiles import StaticFiles
+from google.auth.transport.requests import Request
+from google.oauth2.id_token import verify_firebase_token
+from pydantic import BaseModel, Field, StringConstraints
+
+Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+bearer = HTTPBearer(auto_error=False)
+
+
+class Profile(BaseModel):
+    name: Label
+    role: Label
+
+
+class Member(BaseModel):
+    name: Label
+    relationship: Label
+
+
+class Invite(BaseModel):
+    code: str = Field(pattern=r"^[A-Z2-9]{12}$")
+
+
+class Activity(BaseModel):
+    kind: Literal["voice", "ride", "youtube", "message", "call"]
+    at: int = Field(ge=0)
+    id: UUID
+    member: str = Field(pattern=r"^[A-Za-z0-9]{20}$")
+
+
+def account_id(claims, project):
+    if (claims.get("iss") != f"https://securetoken.google.com/{project}"
+            or claims.get("firebase", {}).get("sign_in_provider") != "phone"
+            or not claims.get("phone_number") or not claims.get("sub")):
+        raise HTTPException(401, "Sign in with your phone number.")
+    return hashlib.sha256(claims["sub"].encode()).hexdigest()
+
+
+def install(app, db, device_owner, project):
+    from google.cloud import firestore
+
+    def account(credentials=Depends(bearer)):
+        if not credentials:
+            raise HTTPException(401, "Sign in first.")
+        try:
+            claims = verify_firebase_token(credentials.credentials, Request(), audience=project)
+        except ValueError:
+            raise HTTPException(401, "Please sign in again.") from None
+        return families.document(account_id(claims, project))
+
+    families = db.collection("sangi_families")
+    invites = db.collection("sangi_family_invites")
+    devices = db.collection("sangi_family_devices")
+
+    def invitation(code):
+        return invites.document(hashlib.sha256(code.encode()).hexdigest())
+
+    @app.get("/v1/family/config")
+    def config():
+        return {"projectId": project, "apiKey": os.getenv("SANGI_FIREBASE_WEB_API_KEY", ""),
+                "authDomain": f"{project}.firebaseapp.com"}
+
+    @app.put("/v1/family/profile")
+    def profile(body: Profile, family=Depends(account)):
+        family.set(body.model_dump())
+        return {"saved": True}
+
+    @app.get("/v1/family")
+    def overview(start: int = Query(ge=0), end: int = Query(gt=0), family=Depends(account)):
+        if not 0 < end - start <= 26 * 3600:
+            raise HTTPException(400, "Choose one day.")
+        members = []
+        events = []
+        for member in family.collection("members").stream():
+            data = member.to_dict()
+            members.append({"id": member.id, **data})
+            query = member.reference.collection("activity").where("at", ">=", start).where("at", "<", end)
+            events.extend({"member": member.id, **row.to_dict()} for row in query.stream())
+        return {"profile": family.get().to_dict(), "members": members,
+                "events": sorted(events, key=lambda row: row["at"], reverse=True)}
+
+    @app.post("/v1/family/members", status_code=201)
+    def add(body: Member, family=Depends(account)):
+        if not family.get().exists:
+            raise HTTPException(409, "Complete your profile first.")
+        member = family.collection("members").document()
+        code = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(12))
+        batch = db.batch()
+        batch.create(member, {**body.model_dump(), "status": "pending", "code": code})
+        batch.create(invitation(code), {"family": family.id, "member": member.id})
+        batch.commit()
+        return {"id": member.id, "code": code}
+
+    def resolve(tx, body):
+        ref = invitation(body.code)
+        item = ref.get(transaction=tx)
+        if not item.exists:
+            raise HTTPException(404, "This pairing code is invalid or already used.")
+        data = item.to_dict()
+        family = families.document(data["family"])
+        member = family.collection("members").document(data["member"])
+        return ref, family, member
+
+    @app.post("/v1/family/invitation")
+    def preview(body: Invite, device=Depends(device_owner)):
+        _, family, member = resolve(None, body)
+        return {"family": family.get().get("name"), "member": member.get().get("name")}
+
+    @app.get("/v1/family/device")
+    def current(device=Depends(device_owner)):
+        return devices.document(device).get().to_dict() or {}
+
+    @app.post("/v1/family/device")
+    def pair(body: Invite, device=Depends(device_owner)):
+        @firestore.transactional
+        def claim(tx):
+            link = devices.document(device)
+            if link.get(transaction=tx).exists:
+                raise HTTPException(409, "This phone is already connected.")
+            ref, family, member = resolve(tx, body)
+            name = family.get(transaction=tx).get("name")
+            tx.create(link, {"family": family.id, "member": member.id, "name": name})
+            tx.update(member, {"status": "connected", "code": firestore.DELETE_FIELD})
+            tx.delete(ref)
+            return {"member": member.id, "name": name}
+        return claim(db.transaction())
+
+    @app.delete("/v1/family/device")
+    def unlink(device=Depends(device_owner)):
+        @firestore.transactional
+        def remove(tx):
+            link = devices.document(device)
+            snapshot = link.get(transaction=tx)
+            if snapshot.exists:
+                data = snapshot.to_dict()
+                member = families.document(data["family"]).collection("members").document(data["member"])
+                tx.update(member, {"status": "disconnected"})
+                tx.delete(link)
+        remove(db.transaction())
+        return {"disconnected": True}
+
+    @app.post("/v1/family/activity")
+    def record(body: Activity, device=Depends(device_owner)):
+        @firestore.transactional
+        def write(tx):
+            link = devices.document(device).get(transaction=tx).to_dict()
+            if not link or link["member"] != body.member:
+                raise HTTPException(409, "Family connection changed.")
+            member = families.document(link["family"]).collection("members").document(link["member"])
+            event = member.collection("activity").document(str(body.id))
+            if not event.get(transaction=tx).exists:
+                tx.create(event, {"at": min(body.at, int(time.time())), "kind": body.kind})
+        write(db.transaction())
+        return {"saved": True}
+
+    site = Path(__file__).parent / "dashboard" / "dist"
+    if site.is_dir():
+        app.mount("/family", StaticFiles(directory=site, html=True), name="family")
