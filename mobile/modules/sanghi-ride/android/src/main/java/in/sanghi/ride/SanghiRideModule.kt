@@ -84,7 +84,7 @@ class SanghiRideModule : Module() {
                     org.json.JSONObject().put("checked_uber", true).put("operation", operation))
             }
             check(context.getSharedPreferences("ride", 0).edit()
-                .remove("pending").putString("message", "Ready for a new ride.").commit())
+                .remove("pending").remove("lastRideState").putString("message", "Ready for a new ride.").commit())
             true
         }
 

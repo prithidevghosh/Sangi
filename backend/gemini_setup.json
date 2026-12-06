@@ -207,7 +207,7 @@
           },
           {
             "name": "ride_status",
-            "description": "Read the observed ride status.",
+            "description": "Use for questions like ‘did I book it or only check the fare?’, including after reopening Sangi. Inspect the ride without booking. Distinguish current Uber evidence, a last observation, a fare only, and an uncertain submission. For historical evidence say when it was observed and that current status is unverified.",
             "parameters": {
               "type": "OBJECT",
               "properties": {

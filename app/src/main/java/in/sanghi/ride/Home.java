@@ -239,7 +239,7 @@ public final class Home extends Activity {
                                                         operation));
                                               getSharedPreferences("ride", 0)
                                                   .edit()
-                                                  .remove("pending")
+                                                  .remove("pending").remove("lastRideState")
                                                   .putString("message", "Ready for a new ride.")
                                                   .commit();
                                               runOnUiThread(this::refresh);

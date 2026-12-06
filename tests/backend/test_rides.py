@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import AsyncMock
 from backend.rides import Ride, spoken_places
 from backend.store import BookingStore
 
@@ -139,6 +140,44 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.ride.armed)
         self.assertFalse(self.store.pending("alice"))
         self.ride.execute.assert_awaited_once_with("status", {})
+
+    async def test_reopened_status_never_replays_a_booking_or_reads_old_display_text(self):
+        device = AsyncMock()
+        ride = Ride("alice", self.store, device)
+        device.return_value = {"state": "IDLE", "lastRideState": "quote_only"}
+        result = await ride.handle("ride_status", {})
+        self.assertEqual(result["booking_status"], "not_requested")
+        self.assertFalse(ride.ticket)
+        self.assertTrue(self.store.reserve("alice", "reserved-before-tap"))
+        for receipt in [
+            {"state": "IDLE", "lastRideState": "quote_only"},
+            {"state": "REQUESTED", "message": "Uber shows a driver assigned."},
+        ]:
+            device.return_value = receipt
+            uncertain = await ride.handle("ride_status", {})
+            self.assertEqual(uncertain["state"], "UNCERTAIN")
+            self.assertNotIn("assigned", uncertain["message"])
+        now = {"ok": True, "state": "driver_assigned", "details": {"driver": "Asha"}}
+        device.return_value = now
+        self.assertEqual(await ride.handle("ride_status", {}), now)
+        self.assertEqual(self.store.operation("alice"), "reserved-before-tap")
+        self.assertEqual([c.args for c in device.await_args_list], [("status", {"openUber": True})] * 4)
+
+    async def test_unfocused_status_distinguishes_local_attempt_history_and_absence(self):
+        device = AsyncMock()
+        ride = Ride("alice", self.store, device)
+        for receipt, expected in [
+            ({"state": "IDLE", "message": "Ready for a ride."}, "unknown_ride_status"),
+            ({"state": "UNCERTAIN", "localPending": True}, "UNCERTAIN"),
+            ({"state": "UNCERTAIN", "lastRideState": "driver_assigned", "lastRideAt": 1000}, "last_observed"),
+        ]:
+            device.return_value = receipt
+            result = await ride.handle("ride_status", {})
+            self.assertEqual(result["state"], expected)
+            if expected == "last_observed":
+                self.assertIn("current ride status is unverified", result["message"])
+                self.assertNotIn("details", result)
+        self.assertFalse(self.store.pending("alice"))
 
     async def test_auto_approval_requires_a_fresh_unambiguous_reply(self):
         from unittest.mock import AsyncMock

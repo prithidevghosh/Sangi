@@ -385,7 +385,16 @@ async def exercise(ws, case):
         shell("input", "keyevent", "KEYCODE_BACK")
         await asyncio.sleep(0.3)
 
-    if case == "restart_after_uncertain":
+    if case in {"restart_after_current_location_off", "restart_after_success", "restart_after_uncertain"}:
+        expected = {"restart_after_current_location_off": "quote_only", "restart_after_success": "driver_assigned",
+                    "restart_after_uncertain": "UNCERTAIN"}[case]
+        count = 0 if case == "restart_after_current_location_off" else 1
+        for attempt in range(2):
+            await user("Did I book the ride or only check the fare?")
+            status = await tool("ride_status", {}, "reopened-status-" + str(attempt))
+            assert status["state"] == expected and counts() == count, status
+        if case != "restart_after_uncertain":
+            return received
         await user("Please book it again")
         decision = await tool(
             "set_ride_destination", {"address": "Blue Peacock Library"}, "new-session"
@@ -718,7 +727,7 @@ async def run(cases):
     shell("svc", "power", "stayon", "true")
     adb("reverse", "tcp:8790", "tcp:8790")
 
-    def restart_after_uncertain():
+    def reopen_sangi():
         shell("settings", "put", "secure", "enabled_accessibility_services", ":")
         time.sleep(0.5)
         shell("am", "force-stop", QA)
@@ -743,14 +752,14 @@ async def run(cases):
                     assert any(e["event"] == "pickup_location" and e["detail"]["phase"] == "nearby_estimate"
                                and e["detail"]["source"] == "fused" for e in events)
                 print(f"PASS {current} ({n} microphone frames received)", flush=True)
-            if current == "uncertain":
-                current = "restart_after_uncertain"
-                await asyncio.to_thread(restart_after_uncertain)
+            if current in {"success", "current_location_off", "uncertain"}:
+                current = "restart_after_" + current
+                await asyncio.to_thread(reopen_sangi)
                 n, err = await asyncio.wait_for(completed.get(), 40)
                 if err:
                     raise err
                 print(
-                    f"PASS {current} (previous request count stayed at one)", flush=True
+                    f"PASS {current} (status checks preserved request count)", flush=True
                 )
             shell("settings", "put", "secure", "enabled_accessibility_services", ":")
             await asyncio.sleep(0.6)
