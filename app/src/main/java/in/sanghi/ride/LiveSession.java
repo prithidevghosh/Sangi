@@ -36,7 +36,7 @@ final class LiveSession extends WebSocketListener {
     if (closed.get()) return;
     int mode = owner.getSystemService(AudioManager.class).getMode();
     if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION) {
-      fail("Voice paused for a call. Return to Sangi to review the ride.");
+      fail("Voice paused for a call. Return to Sangi to talk again.");
       return;
     }
     if (SystemClock.elapsedRealtime() - activityAt > 180000) {
@@ -274,7 +274,7 @@ final class LiveSession extends WebSocketListener {
 
   public void onClosing(WebSocket w, int code, String reason) {
     w.close(code, null);
-    fail("Voice session ended. Check Uber for an existing ride before trying again.");
+    fail("Voice session ended. Tap the microphone to talk again.");
   }
 
   void fail(String msg) {

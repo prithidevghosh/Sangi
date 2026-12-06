@@ -86,33 +86,12 @@ public final class Home extends Activity {
     setup.setBackground(box(PAPER, 28, RULE));
     setup.setOnClickListener(v -> settings());
     bar.addView(setup, -2, dp(48));
-    gap(page, 18);
-    View rule = new View(this);
-    rule.setBackgroundColor(RULE);
-    page.addView(rule, -1, dp(1));
-    gap(page, 24);
-    TextView headline = label("Where to?", 59, INK);
-    headline.setTypeface(serif);
-    page.addView(headline);
-    gap(page, 8);
-    page.addView(
-        label("Tell me where you’d like to go. Speak in the language you use at home.", 20, MUTED));
-    gap(page, 22);
-    LinearLayout ticket = column();
-    ticket.setBackground(box(0xfff6efdf, 18, RULE));
-    ticket.setClipToOutline(true);
-    page.addView(ticket);
-    RoutePrint map = new RoutePrint(this);
-    ticket.addView(map, -1, dp(145));
-    LinearLayout body = column();
-    body.setPadding(dp(18), dp(15), dp(18), dp(16));
-    ticket.addView(body);
-    TextView title = label("Your Uber ride", 27, INK);
-    title.setTypeface(serif);
-    body.addView(title);
-    gap(body, 6);
+    ImageView artwork = new ImageView(this);
+    artwork.setImageResource(R.drawable.sangi_radio);
+    artwork.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    page.addView(artwork, new LinearLayout.LayoutParams(-1, dp(250), 1));
     details = label("", 16, MUTED);
-    body.addView(details);
+    page.addView(details);
     page.addView(new Space(this), new LinearLayout.LayoutParams(1, dp(22), 1));
     status = label("", 16, MUTED);
     status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -135,7 +114,7 @@ public final class Home extends Activity {
   void refresh() {
     var prefs = getSharedPreferences("ride", 0);
     String msg =
-        prefs.getString("message", "Say an address or a landmark. I’ll read out Uber’s matches.");
+        prefs.getString("message", "");
     if (!msg.contentEquals(details.getText())) details.setText(msg);
     String state = Voice.active != null ? Voice.active.caption : "Ready when you are";
     if (!state.contentEquals(status.getText())) status.setText(state);
@@ -144,10 +123,6 @@ public final class Home extends Activity {
   }
 
   void begin() {
-    if (RideAccess.current == null) {
-      access();
-      return;
-    }
     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
         != PackageManager.PERMISSION_GRANTED) {
       requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 12);

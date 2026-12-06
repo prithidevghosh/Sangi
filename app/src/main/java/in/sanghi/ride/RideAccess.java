@@ -192,7 +192,7 @@ public final class RideAccess extends AccessibilityService {
 
     static final Pattern PRODUCT =
         Pattern.compile(
-            "(?iu)\\b(Uber\\s*Go(?:\\s+Sedan)?|Uber\\s*Auto|Go\\s+Sedan|Premier|Uber\\s*XL|Uber\\s*Moto|Uber\\s*X|Auto|Moto|Comfort)\\b");
+            "(?iu)\\b(Uber\\s*Go(?:\\s+Sedan)?|Uber\\s*Auto|Go\\s+Sedan|Premier|Uber\\s*XL|Uber\\s*(?:Moto|Bike)|Bike|Uber\\s*X|Auto|Moto|Comfort)\\b");
 
     record Offer(String label, String product, String fare, Row row) {}
 
@@ -217,7 +217,7 @@ public final class RideAccess extends AccessibilityService {
       return s.matches(
               "(?iu)(?:choose|confirm|request|book)\\s+(?:ride|pickup|pick.up|uber\\s*go(?:"
                   + " sedan)?|uber\\s*auto|auto|go"
-                  + " sedan|premier|uber\\s*xl|uber\\s*x|moto)(?:\\s+now)?")
+                  + " sedan|premier|uber\\s*xl|uber\\s*x|(?:uber\\s*)?(?:moto|bike))(?:\\s+now)?")
           || s.matches("(?iu)book now");
     }
 

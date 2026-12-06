@@ -28,12 +28,12 @@ public final class Voice extends Service {
             this, 1, new Intent(this, Voice.class).setAction("STOP"), PendingIntent.FLAG_IMMUTABLE);
     var home =
         PendingIntent.getActivity(
-            this, 2, new Intent(this, Home.class), PendingIntent.FLAG_IMMUTABLE);
+            this, 2, getPackageManager().getLaunchIntentForPackage(getPackageName()), PendingIntent.FLAG_IMMUTABLE);
     startForeground(
         7,
         new Notification.Builder(this, "talk")
             .setContentTitle("Sangi is listening")
-            .setContentText("Voice assistance for your Uber ride")
+            .setContentText("Tap to return to your conversation")
             .setSmallIcon(R.drawable.mark)
             .setOngoing(true)
             .setContentIntent(home)

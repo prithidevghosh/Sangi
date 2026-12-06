@@ -46,7 +46,7 @@ class SanghiRideModule : Module() {
                 "listening" to (voice != null),
                 "caption" to (voice?.caption ?: ""),
                 "detail" to context.getSharedPreferences("ride", 0)
-                    .getString("message", "Say an address or a landmark. I’ll read out Uber’s matches.")
+                    .getString("message", "")
             )
         }.runOnQueue(Queues.MAIN)
 
@@ -59,7 +59,6 @@ class SanghiRideModule : Module() {
 
         AsyncFunction("startVoice") {
             val activity = appContext.currentActivity ?: throw Exceptions.MissingActivity()
-            check(RideAccess.current != null) { "Enable ride assistance in Android Settings." }
             check(activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 "Microphone access is needed to hear your request."
             }
