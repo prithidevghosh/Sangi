@@ -20,11 +20,11 @@ final class LiveSession extends WebSocketListener {
   String endReason = "service_stopped";
   final Handler main = new Handler(Looper.getMainLooper());
   final AtomicBoolean closed = new AtomicBoolean();
-  final Object audioLock = new Object();
-  final LinkedBlockingQueue<byte[]> audioQueue = new LinkedBlockingQueue<>(160);
+  record AudioFrame(int generation, byte[] pcm) {}
+  volatile int playbackGeneration;
+  final LinkedBlockingQueue<AudioFrame> audioQueue = new LinkedBlockingQueue<>(160);
   volatile boolean ready;
   volatile AudioRecord mic;
-  volatile AudioTrack speaker;
   volatile long playbackUntil;
   boolean heardUser;
   static final String TAG = "SangiLive";
@@ -114,7 +114,7 @@ final class LiveSession extends WebSocketListener {
           flushAudio();
         }
         case "audio" -> {
-          if (!audioQueue.offer(Base64.decode(packet.getString("data"), Base64.DEFAULT)))
+          if (!audioQueue.offer(new AudioFrame(playbackGeneration, Base64.decode(packet.getString("data"), Base64.DEFAULT))))
             fail("Audio playback couldn’t keep up. Restart the session.");
         }
         case "cancel" -> main.post(() -> flow.cancelCommand(packet.optBoolean("keepFareRoute"), packet.optBoolean("keepPickup")));
@@ -259,7 +259,7 @@ final class LiveSession extends WebSocketListener {
                                 .build())
                         .setBufferSizeInBytes(size)
                         .build();
-                speaker = track;
+                int playingGeneration = 0;
                 track.play();
                 boolean speaking = false;
                 boolean loggedPlayback = false;
@@ -269,8 +269,18 @@ final class LiveSession extends WebSocketListener {
                     loggedPlayback = true;
                     trace.event("first_audio_played", json());
                   }
-                  byte[] data = audioQueue.poll(150, TimeUnit.MILLISECONDS);
-                  if (data == null) {
+                  var frame = audioQueue.poll(20, TimeUnit.MILLISECONDS);
+                  // Only this thread touches AudioTrack. An interruption can arrive mid-write.
+                  if (playingGeneration != playbackGeneration) {
+                    playingGeneration = playbackGeneration;
+                    track.pause();
+                    track.flush();
+                    track.play();
+                    speaking = false;
+                    playbackUntil = 0;
+                    owner.caption = LISTENING;
+                  }
+                  if (frame == null) {
                     if (speaking && SystemClock.elapsedRealtime() >= playbackUntil) {
                       speaking = false;
                       owner.caption = LISTENING;
@@ -278,6 +288,8 @@ final class LiveSession extends WebSocketListener {
                     }
                     continue;
                   }
+                  if (frame.generation() != playingGeneration) continue;
+                  byte[] data = frame.pcm();
                   if (!speaking) {
                     speaking = true;
                     owner.caption = "Sangi is speaking";
@@ -286,21 +298,18 @@ final class LiveSession extends WebSocketListener {
                   }
                   playbackUntil = SystemClock.elapsedRealtime() + data.length / 48 + 220;
                   int off = 0;
-                  while (off < data.length && !closed.get()) {
-                    int n = track.write(data, off, data.length - off);
-                    if (n <= 0) throw new IllegalStateException();
+                  while (off < data.length && !closed.get() && playingGeneration == playbackGeneration) {
+                    int n = track.write(data, off, data.length - off, AudioTrack.WRITE_NON_BLOCKING);
+                    if (n < 0) throw new IllegalStateException("AudioTrack.write returned " + n);
+                    if (n == 0) SystemClock.sleep(8);
                     off += n;
                   }
                 }
               } catch (Exception e) {
+                if (!closed.get()) trace.event("playback_error", json("reason", e.toString()));
                 if (!closed.get()) fail("Couldn’t play Gemini’s voice. Check the audio output.");
               } finally {
-                if (track != null) {
-                  synchronized (audioLock) {
-                    speaker = null;
-                    track.release();
-                  }
-                }
+                if (track != null) track.release();
               }
             },
             "sanghi-speaker")
@@ -308,16 +317,8 @@ final class LiveSession extends WebSocketListener {
   }
 
   void flushAudio() {
+    playbackGeneration++;
     audioQueue.clear();
-    synchronized (audioLock) {
-      if (speaker != null)
-        try {
-          speaker.pause();
-          speaker.flush();
-          speaker.play();
-        } catch (Exception ignored) {
-        }
-    }
     playbackUntil = 0;
   }
 
