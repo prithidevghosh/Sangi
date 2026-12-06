@@ -9,11 +9,18 @@ import time
 import uuid
 from pathlib import Path
 from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed
 from .information import current_date, current_weather
 from .rides import Ride, error
 
 SETUP = json.loads(Path(__file__).with_name("gemini_setup.json").read_text())
 
+
+step_log = logging.getLogger(__name__ + ".steps")
+step_log.setLevel(logging.INFO)
+
+FARE_AUDIO_GRACE_SECONDS = 6
+FARE_TOOLS = {"confirm_destination", "list_ride_fares", "choose_ride_vehicle"}
 
 TRACE_FIELDS = {
     "address", "pickup", "destination", "number", "options", "vehicle", "fare",
@@ -33,6 +40,7 @@ class VoiceSession:
         self.pending = {}
         self.completed = {}
         self.worker = None
+        self.fare_speech = None
         self.ready = False
         self.diagnostic_id = diagnostic_id if isinstance(diagnostic_id, str) and re.fullmatch(
             r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", diagnostic_id
@@ -40,6 +48,14 @@ class VoiceSession:
 
     async def trace(self, event, **detail):
         if self.diagnostic_id:
+            if event in {"device_result", "device_timeout", "tool_result", "tool_cancelled",
+                         "fare_speech_retry", "fare_audio_sent"}:
+                result = detail.get("result", {})
+                step_log.info(
+                    "voice_step trace=%s event=%s step=%s state=%s ok=%s elapsed_ms=%s fares=%d",
+                    self.diagnostic_id, event, detail.get("command") or detail.get("tool"),
+                    self.ride.state, result.get("ok"), detail.get("durationMs"), len(result.get("fares") or {}),
+                )
             await self.phone.send_json({"type": "diagnostic", "event": event, "detail": detail})
 
     async def command(self, name, args):
@@ -101,6 +117,30 @@ class VoiceSession:
             )
         )
 
+        if name in FARE_TOOLS:
+            self.clear_fare_speech()
+            self.fare_speech = asyncio.create_task(self.ensure_fare_speech(name))
+
+    def clear_fare_speech(self):
+        task, self.fare_speech = self.fare_speech, None
+        if task:
+            task.cancel()
+
+    async def ensure_fare_speech(self, name):
+        # A function response can end without audio. Prompt only for delivery of
+        # that result. No phone operation or spoken approval is replayed.
+        await asyncio.sleep(FARE_AUDIO_GRACE_SECONDS)
+        await self.trace("fare_speech_retry", tool=name)
+        try:
+            await self.google.send(json.dumps({"realtimeInput": {"text": (
+                "Voice delivery reminder: speak the last ride tool result aloud now in the rider's "
+                "language. Give the verified amounts, or explain the lookup failure. "
+                "Do not call tools or treat this reminder as rider speech or approval."
+            )}}))
+        except ConnectionClosed:
+            # The provider receive pump owns disconnect handling.
+            return
+
     async def from_google(self):
         async for raw in self.google:
             msg = json.loads(raw)
@@ -112,6 +152,9 @@ class VoiceSession:
                 await self.trace("provider_ready", model=self.model.rsplit("/", 1)[-1])
                 await self.phone.send_json({"type": "ready"})
             content = msg.get("serverContent", {})
+            if (content.get("inputTranscription", {}).get("text") or content.get("interrupted")
+                    or msg.get("toolCall") or msg.get("toolCallCancellation")):
+                self.clear_fare_speech()
             self.ride.listen(content)
             if self.diagnostic_id:
                 for field, who in (("inputTranscription", "rider"), ("outputTranscription", "sangi")):
@@ -130,6 +173,9 @@ class VoiceSession:
                 blob = part.get("inlineData", {})
                 if blob.get("mimeType", "").startswith("audio/"):
                     await self.phone.send_json({"type": "audio", "data": blob["data"]})
+                    if self.fare_speech:
+                        self.clear_fare_speech()
+                        await self.trace("fare_audio_sent")
             cancelled = msg.get("toolCallCancellation", {}).get("ids", [])
             if self.worker and not self.worker.done() and self.worker.get_name() in cancelled:
                 await self.trace("tool_cancelled", callId=self.worker.get_name(), state=self.ride.state)
@@ -220,6 +266,8 @@ class VoiceSession:
                 for task in done:
                     task.result()
             finally:
+                if self.fare_speech:
+                    pumps.append(self.fare_speech)
                 if self.worker:
                     pumps.append(self.worker)
                 for task in pumps:

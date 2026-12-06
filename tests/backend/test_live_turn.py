@@ -1,7 +1,7 @@
 import asyncio
 import json
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from backend.voice import VoiceSession
 
@@ -30,3 +30,29 @@ class LiveTurnTest(unittest.IsolatedAsyncioTestCase):
         event = phone.send_json.await_args.args[0]
         self.assertEqual(event["detail"]["result"], {"ok": True, "options": ["কলকাতা"]})
         self.assertEqual(event["event"], "tool_result")
+
+
+    async def test_silent_fare_result_requests_speech_once_without_reissuing_a_device_command(self):
+        session = VoiceSession(AsyncMock(), "", "", "", "tester", None)
+        session.google = AsyncMock()
+        with patch("backend.voice.FARE_AUDIO_GRACE_SECONDS", 0):
+            await session.respond("id", "list_ride_fares", {"ok": False, "message": "No visible fares"})
+            await session.fare_speech
+        messages = [json.loads(call.args[0]) for call in session.google.send.await_args_list]
+        self.assertIn("toolResponse", messages[0])
+        self.assertIn("speak", messages[1]["realtimeInput"]["text"])
+        self.assertEqual(len(messages), 2)
+        session.phone.send_json.assert_not_awaited()
+
+    async def test_fare_reminder_is_cancelled_on_audio_or_new_rider_input(self):
+        for content in ({"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "AAA="}}]}},
+                        {"inputTranscription": {"text": "stop"}}, {"interrupted": True}):
+            session = VoiceSession(AsyncMock(), "", "", "", "tester", None)
+            session.google = AsyncMock()
+            session.google.__aiter__.return_value = [json.dumps({"serverContent": content})]
+            await session.respond("id", "confirm_destination", {"ok": True})
+            task = session.fare_speech
+            await session.from_google()
+            await asyncio.gather(task, return_exceptions=True)
+            self.assertTrue(task.cancelled())
+            session.google.send.assert_awaited_once()
