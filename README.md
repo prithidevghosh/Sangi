@@ -6,13 +6,16 @@ Tap the microphone and speak to Sangi in the language you use at home. Gemini Li
 
 ## Try Sangi
 
-Open **Sangi → Talk to Sangi** and allow microphone access. Try “What day is it?” or “Kolkata mein mausam kaisa hai?” The backend uses India time by default and asks Open-Meteo for current weather. [Open-Meteo weather data](https://open-meteo.com/)
+Open **Sangi → Talk to Sangi**, allow microphone access, and speak first. Gemini detects your spoken language on each turn. You can switch languages or ask for a particular reply language. [Google’s supported voice languages](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/live-api/configure-language-voice)
 
-For rides, enable **Sangi ride assistance** under **Settings**. Uber must be signed in with pickup and payment available. Use Uber’s English interface for this prototype. A bike request selects an available Bike or Moto offer. You can decline the fare to end the trial.
+Try “What day is it?” or “Kolkata mein mausam kaisa hai?” The backend uses India time by default and asks Open-Meteo for current weather. [Open-Meteo weather data](https://open-meteo.com/)
+
+For rides, enable **Sangi ride assistance** under **Settings**. Uber must be signed in with a payment method available. Use Uber’s English interface for this prototype. A bike request selects an available Bike or Moto offer. You can decline the fare to end the trial.
 
 | What the rider says or sees | What Sangi does |
 |---|---|
 | “Mujhe ek Uber chahiye.” | Asks where the rider wants to go. |
+| Location is off | Asks for the pickup by voice, reads matching places from Uber and enters the one the rider chooses. |
 | A place has two branches | Reads the visible address options and asks which branch is correct. |
 | The rider picks the second address | Checks that Uber still shows those options, selects the branch and reads the pickup, destination, vehicle and fare. |
 | The fare changes before the tap | Reads the new fare and waits for another spoken approval. |

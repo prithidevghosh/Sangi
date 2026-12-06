@@ -32,6 +32,7 @@ final class RideFlow {
   int generation;
   String query = "", chosen = "", pickup = "", fare = "", product = "";
   List<String> shown = List.of();
+  String chosenPickup = "";
   long deadline;
   boolean duplicateName;
 
@@ -115,7 +116,7 @@ final class RideFlow {
   void search(String action, String address, Reply cb) {
     boolean forPickup = action.equals("search_pickup");
     boolean resuming = action.equals("resume_destination");
-    if ((forPickup && stage != Stage.NEED_PICKUP) || (resuming && stage != Stage.PICKUP_SET)) {
+    if ((forPickup && stage != Stage.NEED_PICKUP && stage != Stage.PICKUPS) || (resuming && stage != Stage.PICKUP_SET)) {
       finishError(cb, "The pickup step changed. Please start the search again.");
       return;
     }
@@ -137,6 +138,7 @@ final class RideFlow {
       return;
     }
     generation++;
+    if (action.equals("search")) chosenPickup = "";
     stage = Stage.SEARCHING;
     query = address;
     chosen = "";
@@ -145,9 +147,10 @@ final class RideFlow {
       finishError(cb, "Install Uber and sign in before requesting a ride.");
       return;
     }
-    if (screen() == null) ctx.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    if (action.equals("search") && screen() == null)
+      ctx.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     message("Looking in Uber for “" + address + "”…");
-    final boolean[] opened = {false}, typed = {false}, leftFare = {false};
+    final boolean[] opened = {false}, typed = {false}, leftFare = {false}, retried = {false};
     final String[] previous = {""}, stable = {""};
     final long[] first = {0}, wrote = {0};
     await(
@@ -179,6 +182,15 @@ final class RideFlow {
               if (to != null) opened[0] = to.tap();
             }
             return false;
+          }
+          if (resuming && !s.showsPickupChip(chosenPickup)) return false;
+          String text = RideAccess.str(field.getText());
+          // Uber can recreate the editor when it finishes applying the pickup.
+          if (resuming && typed[0] && !retried[0]
+              && SystemClock.elapsedRealtime() - wrote[0] > 1000
+              && (text.isEmpty() || text.equalsIgnoreCase("Where to?"))) {
+            typed[0] = false;
+            retried[0] = true;
           }
           if (!typed[0]) {
             previous[0] = labels(s.options(address, forPickup)).toString();
@@ -245,6 +257,7 @@ final class RideFlow {
       return;
     }
     if (forPickup) {
+      chosenPickup = chosen;
       stage = Stage.PICKUP_SET;
       message("Pickup selected. Looking for your destination…");
       cb.send(json("ok", true));

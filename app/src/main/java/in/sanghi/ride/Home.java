@@ -113,8 +113,8 @@ public final class Home extends Activity {
 
   void refresh() {
     var prefs = getSharedPreferences("ride", 0);
-    String msg =
-        prefs.getString("message", "");
+    String msg = prefs.getString(Voice.active != null || prefs.getBoolean("pending", false)
+        ? "message" : "voiceNotice", "");
     if (!msg.contentEquals(details.getText())) details.setText(msg);
     String state = Voice.active != null ? Voice.active.caption : "Ready when you are";
     if (!state.contentEquals(status.getText())) status.setText(state);

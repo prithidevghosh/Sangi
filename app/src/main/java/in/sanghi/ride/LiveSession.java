@@ -202,9 +202,11 @@ final class LiveSession extends WebSocketListener {
                     for (byte[] frame : connecting) sendAudio(frame, frame.length);
                     connecting.clear();
                   }
-                  // Protect ride confirmations from speaker echo. Outside a ride, an
-                  // echo-cancelled microphone stays live so the user can interrupt.
-                  if ((!echoEnabled || flow.stage != RideFlow.Stage.IDLE)
+                  // Keep address corrections audible. During payment approval, silence
+                  // speaker echo on every handset so it cannot become a confirmation.
+                  boolean approval = flow.stage == RideFlow.Stage.REVIEW
+                      || flow.stage == RideFlow.Stage.SUBMITTING;
+                  if ((!echoEnabled || approval)
                       && SystemClock.elapsedRealtime() < playbackUntil) Arrays.fill(buf, 0, n, (byte) 0);
                   sendAudio(buf, n);
                 }
@@ -321,6 +323,8 @@ final class LiveSession extends WebSocketListener {
     main.post(
         () -> {
           if (!closed.get()) {
+            Log.w(TAG, msg);
+            flow.prefs.edit().putString("voiceNotice", msg).apply();
             flow.message(msg);
             owner.stopSelf();
           }

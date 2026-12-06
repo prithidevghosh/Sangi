@@ -41,6 +41,7 @@ public final class Voice extends Service {
             .build());
     active = this;
     flow = new RideFlow(this);
+    flow.prefs.edit().remove("voiceNotice").apply();
     live = new LiveSession(this, flow);
     live.open();
     return START_NOT_STICKY;

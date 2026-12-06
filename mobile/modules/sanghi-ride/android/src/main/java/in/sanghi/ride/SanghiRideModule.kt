@@ -46,7 +46,8 @@ class SanghiRideModule : Module() {
                 "listening" to (voice != null),
                 "caption" to (voice?.caption ?: ""),
                 "detail" to context.getSharedPreferences("ride", 0)
-                    .getString("message", "")
+                    .let { prefs -> if (prefs.getBoolean("pending", false)) prefs.getString("message", "")
+                        else prefs.getString("voiceNotice", "") }
             )
         }.runOnQueue(Queues.MAIN)
 

@@ -30,7 +30,7 @@ public final class RideAccess extends AccessibilityService {
   }
 
   public void onInterrupt() {
-    if (Voice.active != null) Voice.active.stopSelf();
+    // Android is interrupting accessibility feedback. The microphone session is independent.
   }
 
   // An AccessibilityNodeInfo can still accept clicks after its activity loses focus.
@@ -137,6 +137,14 @@ public final class RideAccess extends AccessibilityService {
         if (n.isEditable() && !n.isPassword() && inside(n, "ub__location_edit_search_pickup_edit"))
           return n;
       return null;
+    }
+
+    boolean showsPickupChip(String chosen) {
+      String name = norm(chosen.split(" · ", 2)[0]);
+      for (var n : nodes)
+        if (str(n.getViewIdResourceName()).endsWith(":id/ub__location_edit_search_pickup_view")
+            && norm(own(n)).equals(name)) return true;
+      return false;
     }
 
     Row pickupEntry() {
