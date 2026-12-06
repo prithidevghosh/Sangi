@@ -73,6 +73,8 @@ final class CompanionSettings {
     link(body, "Manage microphone in Android", Home.INK, v -> openPermissions());
     section(body, "Previous booking", "Check an earlier request if you’re unsure whether it went through.");
     review = link(body, "Check saved attempt", Home.INK, v -> home.reviewCheckpoint());
+    section(body, "Family sharing", "Choose who can see your Sangi activity.");
+    link(body, "Manage family sharing", Home.INK, v -> home.startActivity(new Intent(home, FamilySharing.class)));
     refresh();
     return scroll;
   }

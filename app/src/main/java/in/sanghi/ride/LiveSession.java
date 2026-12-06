@@ -112,6 +112,7 @@ final class LiveSession extends WebSocketListener {
                 () -> {
                   if (!ready && !closed.get()) {
                     ready = true;
+                    FamilyEvent.record(owner, "voice");
                     trace.event("voice_ready", json());
                     owner.caption = LISTENING;
                     Log.i(TAG, "Gemini Live connected");
@@ -135,10 +136,15 @@ final class LiveSession extends WebSocketListener {
                 () -> {
                   if (closed.get()) return;
                   try {
+                    String action = packet.getString("action");
                     flow.execute(
-                        packet.getString("action"),
+                        action,
                         packet.getJSONObject("args"),
-                        result ->
+                        result -> {
+                            if (result.optBoolean("ok")) {
+                              if ("open_ride_app".equals(action)) FamilyEvent.record(owner, "ride");
+                              if ("youtube".equals(action)) FamilyEvent.record(owner, "youtube");
+                            }
                             send(
                                 json(
                                     "type",
@@ -146,7 +152,8 @@ final class LiveSession extends WebSocketListener {
                                     "id",
                                     packet.optString("id"),
                                     "result",
-                                    result)));
+                                    result));
+                        });
                   } catch (Exception e) {
                     fail("Couldn’t verify the Uber screen. Check Uber directly.");
                   }

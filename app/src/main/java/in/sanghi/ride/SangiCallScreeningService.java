@@ -29,6 +29,7 @@ public final class SangiCallScreeningService extends CallScreeningService {
         : Connection.VERIFICATION_STATUS_NOT_VERIFIED;
     String carrier = verification == Connection.VERIFICATION_STATUS_FAILED ? "failed"
         : verification == Connection.VERIFICATION_STATUS_PASSED ? "passed" : "unavailable";
+    FamilyEvent.record(this, "call");
     CallProtection.observe(this, carrier);
     if (Voice.active != null) {
       if (Voice.active.live != null) Voice.active.live.endReason = "incoming_call";

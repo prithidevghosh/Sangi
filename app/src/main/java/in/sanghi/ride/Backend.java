@@ -61,6 +61,11 @@ final class Backend {
         java.nio.charset.StandardCharsets.UTF_8)), Base64.NO_PADDING | Base64.NO_WRAP | Base64.URL_SAFE);
   }
 
+  static final class ResponseError extends IOException {
+    final int status;
+    ResponseError(int status, String message) { super(message); this.status = status; }
+  }
+
   static JSONObject request(String method, String path, JSONObject data) throws Exception {
     configureInstallation();
     var b =
@@ -82,7 +87,7 @@ final class Backend {
                   "Another session or booking decision is still active. Check Uber and try again.";
               default -> "Sangi’s server returned HTTP " + r.code() + ".";
             };
-        throw new IOException(message);
+        throw new ResponseError(r.code(), message);
       }
       return r.code() == 204 ? new JSONObject() : new JSONObject(r.body().string());
     }
