@@ -251,12 +251,12 @@ public final class RideAccess extends AccessibilityService {
 
     static final Pattern PRODUCT =
         Pattern.compile(
-            "(?iu)\\b(Uber\\s*Go(?:\\s+Sedan)?|Uber\\s*Auto|Go\\s+Sedan|Premier|Uber\\s*XL|Uber\\s*(?:Moto|Bike)|Bike|Uber\\s*X|Auto|Moto|Comfort)\\b");
+            "(?iu)\\b((?:Uber\\s*)?Go\\s*Sedan|Sedan|Uber\\s*Go|(?:Uber\\s*)?Auto|Premier|Uber\\s*XL|(?:Uber\\s*)?(?:Moto|Bike)(?:\\s+(?:Saver|Priority))?|Uber\\s*X|Comfort)\\b");
 
     record Offer(String label, String product, String fare, Row row) {}
 
     static final Pattern ORDER_FARE = Pattern.compile(
-        "(?iu)^(?:selected,)?([^,]+),Fare (" + MONEY.pattern() + ")(?:,|$)");
+        "(?iu)^(?:selected,\\s*)?([^,]+),\\s*Fare\\s*:?\\s*(" + MONEY.pattern() + ")(?:,|$)");
 
     List<Offer> offers() {
       var out = new LinkedHashMap<String, Offer>();
@@ -271,7 +271,6 @@ public final class RideAccess extends AccessibilityService {
         out.putIfAbsent(
             norm(product), new Offer(label, product, match.group(2), new Row(action, label)));
       }
-      if (!out.isEmpty()) return new ArrayList<>(out.values());
       for (var r : rows) {
         Matcher m = PRODUCT.matcher(r.label), f = MONEY.matcher(r.label);
         if (!m.find()
@@ -282,17 +281,32 @@ public final class RideAccess extends AccessibilityService {
         String p = m.group(), fare = f.group();
         if (m.find() || f.find())
           continue; // Multiple fares or products in a container are ambiguous.
-        out.putIfAbsent(norm(p), new Offer(r.label, p, fare, r));
+        boolean sameRow = out.values().stream().anyMatch(o -> o.row().action.equals(r.action));
+        if (!sameRow) out.putIfAbsent(norm(p), new Offer(r.label, p, fare, r));
       }
       return new ArrayList<>(out.values());
     }
 
+    boolean scrollFares(boolean forward) {
+      int action = forward ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+          : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
+      for (var node : nodes) {
+        if (!str(node.getViewIdResourceName()).endsWith(":id/order_selection_order_list")) continue;
+        for (var candidate : nodes) {
+          if (inside(candidate, "order_selection_order_list") && candidate.isScrollable()
+              && stillOnScreen(candidate) && candidate.performAction(action)) return true;
+        }
+        // A Compose sheet can expose the scrolling action on the list's parent.
+        var parent = node.getParent();
+        if (parent != null && parent.isScrollable() && stillOnScreen(parent))
+          return parent.performAction(action);
+      }
+      return false;
+    }
+
     static boolean isCommit(String s) {
-      return s.matches(
-              "(?iu)(?:choose|confirm|request|book)\\s+(?:ride|pickup|pick.up|uber\\s*go(?:"
-                  + " sedan)?|uber\\s*auto|auto|go"
-                  + " sedan|premier|uber\\s*xl|uber\\s*x|(?:uber\\s*)?(?:moto|bike))(?:\\s+now)?")
-          || s.matches("(?iu)book now");
+      return s.matches("(?iu)(?:choose|confirm|request|book)\\s+(?:ride|pickup|pick.up|"
+          + PRODUCT.pattern() + ")(?:\\s+now)?") || s.equalsIgnoreCase("Book now");
     }
 
     Row commit() {

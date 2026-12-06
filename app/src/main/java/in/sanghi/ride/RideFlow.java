@@ -144,6 +144,7 @@ final class RideFlow {
       }
       case "select_pickup" -> select(args, true, cb);
       case "select" -> select(args, false, cb);
+      case "list_fares" -> listFares(args, cb);
       case "quote" -> quote(args, cb);
       case "submit" -> book(args, cb);
       case "status" -> status(cb);
@@ -325,10 +326,85 @@ final class RideFlow {
           var products = new JSONArray();
           for (var offer : view.offers()) products.put(offer.product());
           if (products.length() == 0) return false;
-          cb.send(json("ok", true, "products", products));
+          cb.send(json("ok", true, "products", products, "canListFares", true));
           return true;
         },
         () -> finishError(cb, "The ride options could not be read in Uber."));
+  }
+
+  // Scroll only Uber's ride list. Re-read the screen after each accessibility action.
+  // First reach the top so a repeat inquiry or a changed selection can start anywhere.
+  static final class FarePages {
+    boolean expanded, forward;
+    long nextRead = SystemClock.elapsedRealtime() + 850;
+    List<String> previous = List.of();
+
+    boolean settling() { return SystemClock.elapsedRealtime() < nextRead; }
+
+    boolean advance(RideAccess.Screen view, List<String> visible) {
+      if (!expanded) {
+        expanded = true;
+        var more = view.button("(?:See|Show|View) (?:all|more)(?: ride)? (?:options|rides)");
+        if (more != null && more.tap()) {
+          nextRead = SystemClock.elapsedRealtime() + 700;
+          return true;
+        }
+      }
+      boolean changed = !previous.equals(visible);
+      previous = visible;
+      if (!forward) {
+        if (changed && view.scrollFares(false)) {
+          nextRead = SystemClock.elapsedRealtime() + 650;
+          return true;
+        }
+        forward = true;
+        changed = true;
+      }
+      if (changed && view.scrollFares(true)) {
+        nextRead = SystemClock.elapsedRealtime() + 650;
+        return true;
+      }
+      return false;
+    }
+  }
+
+  String routePickup(RideAccess.Screen view) {
+    if (view == null) return "";
+    String summary = view.summaryPickup(chosen, duplicateName);
+    if (!view.showsDestination(chosen, duplicateName) && summary.isEmpty()) return "";
+    String from = view.pickup();
+    return from.isBlank() ? summary : from;
+  }
+
+  void listFares(JSONObject args, Reply cb) {
+    if ((stage != Stage.SELECTING && stage != Stage.REVIEW) || !chosen.equals(args.optString("destination"))) {
+      cb.send(json("ok", false, "message", "Choose the trip destination before comparing prices."));
+      return;
+    }
+    stage = Stage.SELECTING; // Reading another price invalidates the previous booking approval.
+    var pages = new FarePages();
+    var fares = new LinkedHashMap<String, String>();
+    final String[] origin = {""};
+    await(16000, () -> {
+      if (pages.settling()) return false;
+      var view = screen();
+      String from = routePickup(view);
+      if (from.isEmpty()) return false;
+      if (!origin[0].isEmpty() && !origin[0].equals(from)) {
+        finishError(cb, "The pickup changed. Review the route before comparing fares.");
+        return true;
+      }
+      origin[0] = from;
+      var visible = new ArrayList<String>();
+      for (var offer : view.offers()) {
+        fares.put(offer.product(), offer.fare());
+        visible.add(offer.product());
+      }
+      if (pages.advance(view, visible)) return false;
+      if (fares.isEmpty()) return false;
+      cb.send(json("ok", true, "destination", chosen, "pickup", from, "fares", new JSONObject(fares)));
+      return true;
+    }, () -> cb.send(json("ok", false, "message", "Uber’s prices could not be verified for this route.")));
   }
 
   void quote(JSONObject args, Reply cb) {
@@ -336,6 +412,7 @@ final class RideFlow {
       finishError(cb, "The destination changed.");
       return;
     }
+    var pages = new FarePages();
     final String[] selected = {""};
     await(
         15000,
@@ -344,11 +421,21 @@ final class RideFlow {
           if (view == null || (!view.showsDestination(chosen, duplicateName)
               && view.summaryPickup(chosen, duplicateName).isEmpty())) return false;
           var offer = exactOffer(view, args.optString("vehicle"));
-          if (offer == null) return false;
+          if (offer == null) {
+            if (!pages.settling()) {
+              var visible = new ArrayList<String>();
+              for (var item : view.offers()) visible.add(item.product());
+              if (!pages.advance(view, visible)) {
+                cb.send(json("ok", false, "message", "Uber is not showing that vehicle for this trip. Check fares again."));
+                return true;
+              }
+            }
+            return false;
+          }
           String observedPickup = view.pickup();
           if (observedPickup.isBlank()) observedPickup = view.summaryPickup(chosen, duplicateName);
           if (observedPickup.isBlank()) return false;
-          boolean selectedFareRow = offer.label().startsWith("selected,")
+          boolean selectedFareRow = offer.label().toLowerCase(Locale.ROOT).startsWith("selected,")
               && RideAccess.Screen.ORDER_FARE.matcher(offer.label()).find();
           if (!selectedFareRow && !selectedFor(view, offer)) {
             if (selected[0].isEmpty()) {
