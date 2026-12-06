@@ -229,7 +229,8 @@ final class RideFlow {
         15000,
         () -> {
           var view = screen();
-          if (view == null || !view.showsDestination(chosen, duplicateName)) return false;
+          if (view == null || (!view.showsDestination(chosen, duplicateName)
+              && view.summaryPickup(chosen, duplicateName).isEmpty())) return false;
           var products = new JSONArray();
           for (var offer : view.offers()) products.put(offer.product());
           if (products.length() == 0) return false;
@@ -249,11 +250,16 @@ final class RideFlow {
         15000,
         () -> {
           var view = screen();
-          if (view == null || !view.showsDestination(chosen, duplicateName)) return false;
+          if (view == null || (!view.showsDestination(chosen, duplicateName)
+              && view.summaryPickup(chosen, duplicateName).isEmpty())) return false;
           var offer = exactOffer(view, args.optString("vehicle"));
           if (offer == null) return false;
-          if (view.pickup().isBlank() || view.commit() == null) return false;
-          if (!selectedFor(view, offer)) {
+          String observedPickup = view.pickup();
+          if (observedPickup.isBlank()) observedPickup = view.summaryPickup(chosen, duplicateName);
+          if (observedPickup.isBlank()) return false;
+          boolean selectedFareRow = offer.label().startsWith("selected,")
+              && RideAccess.Screen.ORDER_FARE.matcher(offer.label()).find();
+          if (!selectedFareRow && !selectedFor(view, offer)) {
             if (selected[0].isEmpty()) {
               selected[0] = offer.product();
               offer.row().tap();
@@ -262,7 +268,7 @@ final class RideFlow {
           }
           product = offer.product();
           fare = offer.fare();
-          pickup = view.pickup();
+          pickup = observedPickup;
           deadline = SystemClock.elapsedRealtime() + 90000;
           stage = Stage.REVIEW;
           message(product + " · " + fare + "\n" + pickup + " → " + chosen);

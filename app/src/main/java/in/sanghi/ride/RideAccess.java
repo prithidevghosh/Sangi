@@ -226,8 +226,23 @@ public final class RideAccess extends AccessibilityService {
 
     record Offer(String label, String product, String fare, Row row) {}
 
+    static final Pattern ORDER_FARE = Pattern.compile(
+        "(?iu)^(?:selected,)?([^,]+),Fare (" + MONEY.pattern() + ")(?:,|$)");
+
     List<Offer> offers() {
       var out = new LinkedHashMap<String, Offer>();
+      for (var n : nodes) {
+        String label = str(n.getContentDescription());
+        var match = ORDER_FARE.matcher(label);
+        if (!match.find() || !inside(n, "order_selection_order_list")) continue;
+        String product = match.group(1).trim();
+        // The semantic label and its clickable fare row are separate Compose nodes.
+        var parent = n.getParent();
+        var action = !n.isClickable() && parent != null && parent.isClickable() ? parent : n;
+        out.putIfAbsent(
+            norm(product), new Offer(label, product, match.group(2), new Row(action, label)));
+      }
+      if (!out.isEmpty()) return new ArrayList<>(out.values());
       for (var r : rows) {
         Matcher m = PRODUCT.matcher(r.label), f = MONEY.matcher(r.label);
         if (!m.find()
@@ -274,6 +289,22 @@ public final class RideAccess extends AccessibilityService {
 
     String pickup() {
       return place("pickup|pick.up|origin");
+    }
+
+    // Used only to read a fare. Submission still requires the independent
+    // route and pickup checks in book().
+    String summaryPickup(String chosen, boolean duplicateName) {
+      if (duplicateName || !has("(?iu)choose a ride(?:\\s+.*)?")) return "";
+      String suffix = " to " + chosen.split(" · ")[0];
+      String pickup = "";
+      for (var n : nodes) {
+        String route = own(n);
+        if (!str(n.getClassName()).endsWith("Button") || !route.endsWith(suffix)) continue;
+        String from = route.substring(0, route.length() - suffix.length()).trim();
+        if (from.isEmpty() || (!pickup.isEmpty() && !pickup.equals(from))) return "";
+        pickup = from;
+      }
+      return pickup;
     }
 
     boolean showsDestination(String chosen, boolean duplicatedName) {
