@@ -69,6 +69,7 @@ public final class Home extends Activity {
     serif = Typeface.createFromAsset(getAssets(), "type/InstrumentSerif-Regular.ttf");
     ScrollView scroll = new ScrollView(this);
     scroll.setFillViewport(true);
+    scroll.setFitsSystemWindows(true);
     scroll.setBackgroundColor(PAPER);
     LinearLayout page = column();
     page.setPadding(dp(24), dp(20), dp(24), dp(22));
@@ -126,11 +127,64 @@ public final class Home extends Activity {
     if (!msg.contentEquals(details.getText())) details.setText(msg);
     String state = Voice.active != null ? Voice.active.caption : "Ready when you are";
     if (!state.contentEquals(status.getText())) status.setText(state);
-    String action = Voice.active == null ? "Talk to Sangi" : "End voice session";
+    String action = Voice.active != null ? "End voice session" : needsInvite() ? "Activate this phone" : "Talk to Sangi";
     if (!action.contentEquals(button.getText())) button.setText(action);
   }
 
+  boolean needsInvite() {
+    return BuildConfig.DEVICE_CREDENTIAL.isEmpty()
+        && !getSharedPreferences("pilot", MODE_PRIVATE).getBoolean(BuildConfig.API_ORIGIN, false);
+  }
+
+  void activatePhone() {
+    var input = new EditText(this);
+    input.setSingleLine();
+    input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+        | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+    input.setHint("Invite code");
+    var dialog = new AlertDialog.Builder(this)
+        .setTitle("Activate this phone")
+        .setView(input)
+        .setNegativeButton("Cancel", null)
+        .setPositiveButton("Activate", null)
+        .create();
+    dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    dialog.show();
+    var submit = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+    submit.setOnClickListener(v -> {
+      String code = input.getText().toString().trim();
+      if (code.length() < 16 || code.length() > 100) {
+        input.setError("Enter the invite code you received.");
+        return;
+      }
+      submit.setEnabled(false);
+      Backend.http.dispatcher().executorService().execute(() -> {
+        try {
+          var result = Backend.request("POST", "/v1/activate", new org.json.JSONObject().put("code", code));
+          if (!result.optBoolean("activated")) throw new java.io.IOException("Activation was not confirmed.");
+          getSharedPreferences("pilot", MODE_PRIVATE).edit().putBoolean(BuildConfig.API_ORIGIN, true).apply();
+          runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            dialog.dismiss();
+            refresh();
+          });
+        } catch (Exception e) {
+          runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || !dialog.isShowing()) return;
+            input.setError(e instanceof java.io.IOException && e.getMessage() != null
+                && e.getMessage().startsWith("This invitation") ? e.getMessage() : "Couldn’t activate. Check the code and your connection.");
+            submit.setEnabled(true);
+          });
+        }
+      });
+    });
+  }
+
   void begin() {
+    if (needsInvite()) {
+      activatePhone();
+      return;
+    }
     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
         != PackageManager.PERMISSION_GRANTED) {
       requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 12);
@@ -173,6 +227,15 @@ public final class Home extends Activity {
     perm.setAllCaps(false);
     perm.setText("Ride accessibility settings");
     l.addView(perm);
+    Button location = new Button(this);
+    location.setText("Phone location settings");
+    location.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)));
+    l.addView(location);
+    Button permissions = new Button(this);
+    permissions.setText("Microphone and location permissions");
+    permissions.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        android.net.Uri.fromParts("package", getPackageName(), null))));
+    l.addView(permissions);
     var clear = new Button(this);
     clear.setAllCaps(false);
     clear.setText("Review previous booking");

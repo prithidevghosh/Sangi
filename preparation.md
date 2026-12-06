@@ -4,7 +4,7 @@
 
 A rider speaks an arbitrary address, hears the address matches actually visible in Uber, chooses a branch and reviews the pickup, destination, vehicle and fare. A second spoken decision authorises the specific quote. The current adapter targets the signed-in Uber Android app, English control labels and Indian rupees. Spoken language is independent of the Uber interface language. Recognition across every Indian language and dialect has not been established.
 
-The [README](README.md) contains the first-run instructions, Android prerequisites and Expo QR workflow. Configure the server before building a phone client. Only the backend reads the root `.env`. Neither the settings screen nor the public Git history contains the Gemini key. The custom Expo client includes the native voice and accessibility services. Standalone Android and Expo builds use the same device executor.
+The [README](README.md) contains the first-run instructions, Android prerequisites and native Android build workflow. Configure the server before building a phone client. Only the backend reads the root `.env`. Neither the settings screen nor the public Git history contains the Gemini key. The native Android app includes the voice and accessibility services.
 
 ## A complete example
 
@@ -29,7 +29,7 @@ The [README](README.md) contains the first-run instructions, Android prerequisit
 | [Booking store](backend/store.py) | Uses a SQLite primary key per provisioned device. A booking operation is committed before a submit command leaves the backend. An unknown outcome keeps the interlock across server and phone restarts. |
 | [Android transport](app/src/main/java/in/sanghi/ride/Backend.java) and [audio service](app/src/main/java/in/sanghi/ride/LiveSession.java) | Establish HTTPS and a secure WebSocket to Sangi, capture microphone PCM, play response PCM and route narrowly defined device commands. A session interrupted by a call stops assistance. |
 | [Android executor](app/src/main/java/in/sanghi/ride/RideFlow.java) and [accessibility adapter](app/src/main/java/in/sanghi/ride/RideAccess.java) | Read actual visible labels, apply the chosen option, read the quote and check it again before a tap. The phone keeps its own durable checkpoint before the first consequential tap. |
-| [Expo screen](mobile/App.js) and [native bridge](mobile/modules/sanghi-ride/android/src/main/java/in/sanghi/ride/SanghiRideModule.kt) | Display the current ticket, start or stop assistance and open accessibility settings. Saving a UI edit can refresh the screen while Metro runs. |
+| [Native home screen](app/src/main/java/in/sanghi/ride/Home.java) | Handles invite activation, voice sessions, permissions and booking review. |
 
 ## HTTP API
 
@@ -67,27 +67,25 @@ The public phone API accepts audio and command receipts. Gemini’s credentials,
 
 ## Running the integration suite
 
-Use Python 3.11+, the dependencies in `backend/requirements-test.txt` and `tools/requirements.txt`, and a disposable Android emulator. The harness resets the test packages and their accessibility-service selection. It refuses physical devices. The QA build targets the ride fixture and loopback API. The phone build targets the local TLS backend and the real Uber package. Start Metro on port 8081 for Expo tests.
+Use Python 3.11+, the dependencies in `backend/requirements-test.txt` and `tools/requirements.txt`, and a disposable Android emulator. The harness resets the test packages and their accessibility-service selection. It refuses physical devices. The QA build targets the ride fixture and loopback API. The phone build targets the local TLS backend and the real Uber package.
 
 ```sh
 .venv/bin/pip install -r backend/requirements-test.txt -r tools/requirements.txt
 .venv/bin/python -m unittest discover -s tests/backend
 ./gradlew :app:assembleQa :ride-fixture:assembleDebug :app:lintDebug
-(cd mobile/android && ./gradlew :app:assembleRideQa -PreactNativeArchitectures=arm64-v8a)
 adb -s emulator-5572 install -r ride-fixture/build/outputs/apk/debug/ride-fixture-debug.apk
 adb -s emulator-5572 install -r app/build/outputs/apk/qa/app-qa.apk
-adb -s emulator-5572 install -r mobile/android/app/build/outputs/apk/rideQa/app-rideQa.apk
-.venv/bin/python tests/emulator_ride.py --serial emulator-5572 --expo
+.venv/bin/python tests/emulator_ride.py --serial emulator-5572
 ```
 
-The harness starts an actual FastAPI server on port 8790 with a disposable SQLite database. A Gemini protocol fixture on port 8786 receives the server’s setup and microphone frames, then produces timed model events. A separate Android fixture renders searchable places and rides, updates prices and independently counts request taps. The backend and the UI communicate over the same session API as the handset build. Run the last command without `--expo` to exercise the standalone Android entry point.
+The harness starts an actual FastAPI server on port 8790 with a disposable SQLite database. A Gemini protocol fixture on port 8786 receives the server’s setup and microphone frames, then produces timed model events. A separate Android fixture renders searchable places and rides, updates prices and independently counts request taps. The backend and the UI communicate over the same session API as the handset build.
 
 ## Verification record
 
 | Check | Observed result |
 |---|---|
 | API and policy unit suite | Six tests passed, covering device authentication, missing provider configuration, conflicting sessions, token scope and replay, refusal, expired approval, mismatched quotes and durable reservation after a lost receipt. |
-| Android integration | Ten Expo emulator scenarios passed against the FastAPI backend, local Gemini protocol peer and Android ride fixture. The standalone Android entry point also passed booking, changed fare, uncertain result and restart recovery. |
+| Android integration | The native Android entry point passed booking, changed fare, uncertain result and restart recovery. |
 | Shipped developer client and HTTPS | A clean install showed **Ready when you are**, opened Settings without a key prompt, and reached the provisioned backend over TLS. With the server key empty, Talk correctly surfaced the backend’s HTTP 503 configuration state. |
 | Live acceptance | No provider key was configured during verification. The emulator lacked a signed-in Uber account. Live speech and paid dispatch are still unverified. |
 

@@ -56,7 +56,7 @@ The call and message cards use English. Gemini handles supported spoken language
 
 ## Hosted Android pilot
 
-The signed ARM64 APK in `dist/Sangi-Pilot.apk` uses Sangi's Cloud Run API in project `sangi-516818`. Give each tester the APK and one unused invite. They install the app, enter the invite once, then grant microphone and Android accessibility access for ride assistance. Uber must be installed and signed in for actual rides. Reinstalling or clearing app data requires a new invitation. The same APK runs against Cloud Run on a local phone or emulator with the Mac backend and Metro stopped.
+The signed ARM64 APK in `dist/Sangi-Pilot.apk` uses Sangi's Cloud Run API in project `sangi-516818`. Give each tester the APK and one unused invite. They install the app, enter the invite once, then grant microphone and Android accessibility access for ride assistance. Uber must be installed and signed in for actual rides. Reinstalling or clearing app data requires a new invitation. The same APK runs against Cloud Run on a local phone or emulator with the Mac backend stopped.
 
 The Cloud Run service uses the attached `sangi-voice` account to open Vertex Live sessions. Firestore stores invite redemptions, device identities, renewable session leases and pending booking operations. An activated tester can start another voice session whenever the previous one ends.
 
@@ -107,27 +107,19 @@ curl --cacert .sangi-local/cert.pem "https://$(ipconfig getifaddr en0):8791/read
 
 ## Develop on Android
 
-Use Node.js 22 or 24, Android Studio’s JDK, Android SDK 36, NDK 28.2.13676358 and CMake 3.22.1. Configure the backend **before building** so the development APK trusts the correct server and has its scoped device credential. The example targets ARM64 phones.
+Configure the backend before building so the development APK trusts the correct server and has its scoped device credential. From the repository root, use Android Studio’s JDK and Android SDK 36.
 
 ```sh
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 export ANDROID_HOME="$HOME/Library/Android/sdk"
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
-cd mobile
-npm ci
-npx expo prebuild --platform android --no-install
-(cd android && ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a)
-npm start -- --port 8081
+./gradlew :app:assembleDebug
+adb -d install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-For the first install, run the following in another terminal at the repository root. Scan the setup image from **Developer options → Wireless debugging → Pair device with QR code** on Android 11+. An authorised USB device can use `--device SERIAL` instead.
+For wireless development on Android 11+, install `tools/requirements.txt` and run `tools/live_phone.py` with the development Python environment. It pairs one phone and rebuilds the native app when its sources change.
 
-```sh
-.venv/bin/pip install -r tools/requirements.txt
-.venv/bin/python tools/expo_phone.py --server "http://$(ipconfig getifaddr en0):8081"
-```
-
-After installation, the **Expo project QR** opens Sangi’s custom client. Fast Refresh updates React Native UI edits. Keep the backend and Metro running. Native accessibility and audio-service changes need a new development build. Expo Go does not include Sangi’s native Uber service. [Expo development builds](https://docs.expo.dev/develop/development-builds/use-development-builds/)
+For a hosted pilot update, set `SANGI_API_ORIGIN` to the pilot Cloud Run origin, run `./gradlew :app:assembleRelease`, and sign the resulting unsigned APK with the existing pilot signing key before distributing it. The release keeps the original pilot package ID and reads the installation’s existing activation state.
 
 ## Test it
 
@@ -143,10 +135,9 @@ The Android suite exercises the client, backend, microphone transport and a sepa
 | Directory | Responsibility |
 |---|---|
 | `backend/` | HTTP API, WebSocket sessions, Gemini integration, ride decisions and persistent booking interlock |
-| `app/` | Shared Android audio, accessibility execution, foreground and fare checks |
-| `mobile/` | Expo development client, React Native screen and native bridge |
+| `app/` | Native Android UI, audio, accessibility execution, foreground and fare checks |
 | `ride-fixture/`, `tests/` | Isolated Android ride app, emulator harness and backend tests |
-| `tools/` | Local TLS configuration, development-client installation and QR generation |
+| `tools/` | Local TLS configuration, native app installation and QR generation |
 
 The optional LAN development backend provisions one identity for a trusted phone. The hosted pilot pairs each installation individually.
 

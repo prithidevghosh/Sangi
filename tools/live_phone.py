@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 APK = ROOT / "app/build/outputs/apk/debug/app-debug.apk"
 PAIR_FILE = ROOT / "dist/.paired-device"
 DEFAULT_QR = Path.home() / "Downloads/Sangi-Android/Sangi-live.png"
-PACKAGE = "in.sanghi.ride"
+PACKAGE = "in.sanghi.mobile"
 
 
 def adb(*args, data=None, timeout=20):
@@ -150,7 +150,7 @@ def watch(resolve):
                     continue
                 adb("-s", serial, "install", "-r", str(APK), timeout=120)
                 launch = adb(
-                    "-s", serial, "shell", "am", "start", "-W", "-n", PACKAGE + "/.Home"
+                    "-s", serial, "shell", "am", "start", "-W", "-n", PACKAGE + "/in.sanghi.ride.Home"
                 )
                 if "Status: ok" not in launch:
                     raise RuntimeError("Android did not confirm the launch: " + launch)

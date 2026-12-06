@@ -91,36 +91,7 @@ def indoor_location_providers():
 
 
 def open_test_app():
-    if QA == "in.sanghi.ride.qa":
-        shell("am", "start", "-W", "-n", QA + "/in.sanghi.ride.Home")
-        return
-    # Target the isolated Expo package explicitly even if the real build is installed.
-    adb("reverse", "tcp:8081", "tcp:8081")
-    shell(
-        "am",
-        "start",
-        "-W",
-        "-a",
-        "android.intent.action.VIEW",
-        "-p",
-        QA,
-        "-d",
-        "exp+sanghi://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8081",
-    )
-    for _ in range(18):
-        shell("uiautomator", "dump", "/sdcard/window.xml")
-        nodes = list(
-            ET.fromstring(adb("exec-out", "cat", "/sdcard/window.xml")).iter("node")
-        )
-        labels = {n.get("text") or n.get("content-desc") for n in nodes}
-        if "Close" in labels and any(
-            (label or "").startswith("Runtime version:") for label in labels
-        ):
-            tap_text("Close")
-        elif TALK_BUTTON in labels:
-            return
-        time.sleep(0.35)
-    raise AssertionError(f"Expo home did not open: {labels}")
+    shell("am", "start", "-W", "-n", QA + "/in.sanghi.ride.Home")
 
 
 def tap_text(text):
@@ -782,15 +753,8 @@ async def run(cases):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--serial", required=True)
-    ap.add_argument(
-        "--expo",
-        action="store_true",
-        help="Use the isolated Expo rideQa client with Metro on port 8081.",
-    )
     ap.add_argument("cases", nargs="*")
     args = ap.parse_args()
-    if args.expo:
-        QA = "in.sanghi.mobile.qa"
     SERIAL = args.serial
     assert SERIAL.startswith("emulator-") and shell("getprop", "ro.kernel.qemu") == "1"
     assert all(c in SCENARIOS for c in args.cases)
