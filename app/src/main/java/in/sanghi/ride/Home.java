@@ -212,7 +212,10 @@ public final class Home extends Activity {
 
   public void onRequestPermissionsResult(int code, String[] p, int[] r) {
     super.onRequestPermissionsResult(code, p, r);
-    if (code == 12 && r.length > 0 && r[0] == 0) begin();
+    if (code == 12 && r.length > 0) {
+      if (r[0] == PackageManager.PERMISSION_GRANTED) begin();
+      else Toast.makeText(this, "Allow microphone access in Android Settings so Sangi can hear you.", Toast.LENGTH_LONG).show();
+    }
   }
 
   void access() {
@@ -240,6 +243,13 @@ public final class Home extends Activity {
             16,
             MUTED));
     gap(l, 12);
+    var locationManager = getSystemService(android.location.LocationManager.class);
+    String permissionStatus = "App assistance: " + (RideAccess.current != null ? "On" : "Off")
+        + "\nPhone location: " + (locationManager != null && locationManager.isLocationEnabled() ? "On" : "Off")
+        + "\nPrecise location: " + permissionState(Manifest.permission.ACCESS_FINE_LOCATION)
+        + "\nMicrophone: " + permissionState(Manifest.permission.RECORD_AUDIO)
+        + "\nReply language: Automatic";
+    l.addView(label(permissionStatus, 16, MUTED));
     Button perm = new Button(this);
     perm.setAllCaps(false);
     perm.setText("Ride accessibility settings");
@@ -253,15 +263,21 @@ public final class Home extends Activity {
     permissions.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
         android.net.Uri.fromParts("package", getPackageName(), null))));
     l.addView(permissions);
+    Button calls = new Button(this);
+    calls.setText("Call protection settings");
+    calls.setOnClickListener(v -> startActivity(new Intent(this, CallCheckActivity.class)));
+    l.addView(calls);
     var clear = new Button(this);
     clear.setAllCaps(false);
     clear.setText("Review previous booking");
     l.addView(clear);
     clear.setOnClickListener(v -> reviewCheckpoint());
+    var settingsScroll = new ScrollView(this);
+    settingsScroll.addView(l);
     var shown =
         new AlertDialog.Builder(this)
             .setTitle("Sangi settings")
-            .setView(l)
+            .setView(settingsScroll)
             .setNegativeButton("Close", null)
             .create();
     if (openedForControls()) shown.setOnDismissListener(d -> finish());
@@ -275,6 +291,19 @@ public final class Home extends Activity {
         });
   }
 
+  String permissionState(String permission) {
+    return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED ? "Allowed" : "Off";
+  }
+
+  static boolean canClearCheckpoint(String reviewed, String current, boolean listening) {
+    return !listening && reviewed.equals(current);
+  }
+
+  String currentOperation() throws Exception {
+    var checkpoint = Backend.request("GET", "/v1/ride", null);
+    return checkpoint.isNull("pending_operation") ? "" : checkpoint.getString("pending_operation");
+  }
+
   void reviewCheckpoint() {
     if (Voice.active != null) {
       Toast.makeText(this, "End the voice session and check Uber first.", Toast.LENGTH_LONG).show();
@@ -286,14 +315,15 @@ public final class Home extends Activity {
         .execute(
             () -> {
               try {
-                var checkpoint = Backend.request("GET", "/v1/ride", null);
-                String operation =
-                    checkpoint.isNull("pending_operation")
-                        ? ""
-                        : checkpoint.getString("pending_operation");
+                String operation = currentOperation();
+                boolean pending = !operation.isEmpty() || getSharedPreferences("ride", 0).getBoolean("pending", false);
                 runOnUiThread(
                     () -> {
                       if (isFinishing() || isDestroyed()) return;
+                      if (!pending) {
+                        Toast.makeText(this, "No saved booking attempt.", Toast.LENGTH_LONG).show();
+                        return;
+                      }
                       new AlertDialog.Builder(this)
                           .setTitle("Have you checked Uber?")
                           .setMessage(
@@ -308,6 +338,10 @@ public final class Home extends Activity {
                                       .execute(
                                           () -> {
                                             try {
+                                              if (!canClearCheckpoint(operation, currentOperation(), Voice.active != null)) {
+                                                checkpointError();
+                                                return;
+                                              }
                                               if (!operation.isEmpty())
                                                 Backend.request(
                                                     "POST",
@@ -317,12 +351,13 @@ public final class Home extends Activity {
                                                         true,
                                                         "operation",
                                                         operation));
-                                              getSharedPreferences("ride", 0)
+                                              boolean saved = getSharedPreferences("ride", 0)
                                                   .edit()
                                                   .remove("pending").remove("lastRideState")
                                                   .putString("message", "Ready for a new ride.")
                                                   .commit();
-                                              runOnUiThread(this::refresh);
+                                              if (saved) runOnUiThread(this::refresh);
+                                              else checkpointError();
                                             } catch (Exception ex) {
                                               checkpointError();
                                             }
