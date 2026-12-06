@@ -113,7 +113,65 @@ class ReplyLatencyTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.frames()), count)
         self.assertFalse(self.session.audio_buffer)
         await self.stream({"inputTranscription": {"text": "Which car?"}})
-        self.assertFalse(self.session.request_spoken)
+        self.assertFalse(self.session.receipt_spoken)
+
+    async def test_confirmed_youtube_selection_speaks_once_before_the_model_replies(self):
+        self.session.ride.reply = "First wala play kar"
+        self.session.diagnostic_id = "00000000-0000-4000-8000-000000000001"
+        receipt = {"ok": True, "state": "playing", "title": "Evening song"}
+        async def confirm(action, args):
+            self.assertEqual((action, args), ("youtube", {"action": "choose", "number": 1}))
+            self.assertFalse(self.frames())
+            self.session.evidence.observe(action, receipt)
+            return receipt
+        self.session.command = confirm
+        await self.session.call({"id": "choice", "name": "youtube", "args": {
+            "action": "choose", "number": 1, "reply_language": "hi-IN"}})
+        self.assertTrue(self.session.completed["choice"]["spoken"])
+        count = len(self.frames())
+        self.assertGreater(count, 0)
+        self.assertIsNone(self.session.fare_speech)
+        self.assertFalse(self.session.ride.armed)
+        await self.stream({"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "AAA="}}]},
+                           "turnComplete": True})
+        self.assertEqual(len(self.frames()), count)
+        self.session.inspect_speech.assert_not_awaited()
+        await self.stream({"inputTranscription": {"text": "Book an Uber"}})
+        self.assertFalse(self.session.receipt_spoken)
+        self.assertEqual(self.session.ride.reply, "Book an Uber")
+
+    async def test_youtube_receipt_requires_matching_evidence_intent_and_language(self):
+        args = {"action": "play", "reply_language": "en"}
+        result = {"ok": True, "state": "playing", "title": "Evening song"}
+        for action, changes in [("status", {}), ("youtube", {"ok": False}),
+                                ("youtube", {"state": "video_opened"}), ("youtube", {"state": "ad_before_video"}),
+                                ("youtube", {"title": "Different song"})]:
+            self.session.evidence.observe(action, {**result, **changes})
+            self.assertFalse(await self.session.speak_playback(args, result))
+        self.session.evidence.observe("youtube", result)
+        for changed in [{"needs_details": True}, {"reply_language": "te"}, {"action": "status"}, {"action": "pause"}]:
+            self.assertFalse(await self.session.speak_playback({**args, **changed}, result))
+        self.assertFalse(self.frames())
+        for action, state, lang in [("resume", "playing", "en"), ("pause", "paused", "bn")]:
+            observed = {**result, "state": state}
+            self.session.evidence.observe("youtube", observed)
+            self.assertTrue(await self.session.speak_playback({"action": action, "reply_language": lang}, observed))
+
+    async def test_new_speech_during_youtube_loading_preserves_the_new_request(self):
+        self.session.ride.reply = "Play some music"
+        async def confirm(action, args):
+            self.session.last_input_at += 1
+            self.session.ride.reply = "Take me to the airport"
+            result = {"ok": True, "state": "playing", "title": "A song"}
+            self.session.evidence.observe(action, result)
+            return result
+        self.session.command = confirm
+        await self.session.call({"id": "play", "name": "youtube", "args": {
+            "action": "play", "query": "some music", "reply_language": "en"}})
+        self.assertFalse(self.session.completed["play"].get("spoken"))
+        self.assertFalse(self.frames())
+        self.assertEqual(self.session.ride.reply, "Take me to the airport")
+        self.session.clear_fare_speech()
 
     async def test_new_ride_after_failed_video_can_ask_for_the_destination_immediately(self):
         self.session.action_context = True
@@ -130,10 +188,10 @@ class ReplyLatencyTest(unittest.IsolatedAsyncioTestCase):
         self.session.speech_complete.set()
         self.session.command = AsyncMock(return_value={"ok": True, "state": "driver_assigned",
             "details": {"driver": "Asha", "car": "Swift", "plate": "KA 01 AB 2345", "eta": "4 minutes"}})
-        self.session.request_spoken = True
+        self.session.receipt_spoken = True
         await asyncio.wait_for(self.session.watch_driver({"ok": True, "state": "searching_driver"}), 0.5)
         self.session.command.assert_awaited_once_with("status", {})
-        self.assertFalse(self.session.request_spoken)
+        self.assertFalse(self.session.receipt_spoken)
         self.assertFalse(self.frames())  # The dynamic driver details still go through speech verification.
 
     async def test_assignment_clip_requires_a_successful_assignment_on_the_phone(self):

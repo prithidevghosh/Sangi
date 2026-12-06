@@ -18,7 +18,7 @@ from .rides import Ride, error, normalize
 from .readback import first_phrase
 from .reply_mode import BEGIN_REPLY, QUESTIONS, SENSITIVE, generic_ride_language, is_greeting
 from .speech_guard import Evidence, inspect_speech
-from .youtube import YOUTUBE_DECLARATION, youtube
+from .youtube import PLAYBACK_RECEIPTS, YOUTUBE_DECLARATION, youtube
 from .message_safety import MESSAGE_TOOL, assess_spoken_message
 
 SETUP = json.loads(Path(__file__).with_name("gemini_setup.json").read_text())
@@ -80,7 +80,7 @@ class VoiceSession:
         self.pending_video_id = None
         self.action_context = False
         self.chat_stream = self.local_question = self.direct_audio = False
-        self.request_spoken = False
+        self.receipt_spoken = False
         self.last_input_at = 0.0
         self.input_received = asyncio.Event()
         self.pending = {}
@@ -232,9 +232,13 @@ class VoiceSession:
                     reply = error("Wait for the person to request a video or playback control.")
                 else:
                     self.ride.reset()
+                    input_at = self.last_input_at
                     self.pending_video_id = ident
                     try:
                         reply = await youtube(args, self.command)
+                        if input_at == self.last_input_at and await self.speak_playback(args, reply):
+                            reply["spoken"] = True
+                            reply["instruction"] = "The playback confirmation was spoken. Wait silently for the next request."
                     finally:
                         self.pending_video_id = None
             elif name in ("get_current_date", "get_current_weather"):
@@ -337,23 +341,43 @@ class VoiceSession:
                          else "ड्राइवर ने आपकी राइड स्वीकार कर ली है।")
         return True
 
+    async def speak_playback(self, args, result):
+        state = result.get("state")
+        expected = {"play": "playing", "choose": "playing", "resume": "playing", "pause": "paused"}
+        if (self.trip_watch or self.safety_turn or args.get("needs_details") or result.get("ok") is not True
+                or state != expected.get(args.get("action")) or state not in PLAYBACK_RECEIPTS):
+            return False
+        # The correlated Android command must have observed this exact player and state.
+        observation = self.evidence.observation
+        if (observation.get("action") != "youtube" or observation.get("ok") is not True
+                or observation.get("state") != state or observation.get("title") != result["title"]):
+            return False
+        lang = str(args.get("reply_language", "")).lower().split("-")[0]
+        words = PLAYBACK_RECEIPTS[state].get(lang)
+        if not words:
+            return False
+        await self.play_receipt("youtube_" + state, lang, words, "verified_youtube_" + state)
+        return True
+
     async def speak_request(self, language):
         lang = self.receipt_language(language, "searching_driver")
         phrases = {"en": "Request sent. Uber is looking for a driver.",
                    "hi": "रिक्वेस्ट भेज दी है। उबर ड्राइवर ढूँढ रहा है।"}
         if lang not in phrases:
             return False
+        await self.play_receipt("requested", lang, phrases[lang], "verified_request")
+        return True
+
+    async def play_receipt(self, filename, lang, words, path):
         self.discard_output()
-        self.request_spoken = True
+        self.receipt_spoken = True
         self.ride.armed = False
         self.ride.reply = ""
-        pcm = gzip.decompress(Path(__file__).with_name("requested_" + lang + ".pcm.gz").read_bytes())
+        pcm = gzip.decompress(Path(__file__).with_name(filename + "_" + lang + ".pcm.gz").read_bytes())
         await self.play(pcm)
-        await self.trace("reply_timing", path="verified_request", elapsedMs=self.input_elapsed())
-        await self.trace("transcript", speaker="sangi", text=phrases[lang])
+        await self.trace("reply_timing", path=path, elapsedMs=self.input_elapsed())
+        await self.trace("transcript", speaker="sangi", text=words)
         await self.trace("turn_complete", state=self.ride.state)
-        # Start polling after respond() records this receipt and informs Live.
-        return True
 
     async def watch_driver(self, initial, language=None):
         """Read only Uber status after a request. The booking action is never replayed."""
@@ -399,7 +423,7 @@ class VoiceSession:
                     announced.update(changed)
                     update = {"state": state, **changed}
                 self.evidence.tool_result("ride_status", status)
-                self.request_spoken = False
+                self.receipt_spoken = False
                 await self.trace("ride_update", state=state, fields=list(update))
                 intro = ""
                 if first_assignment and initial_input == self.last_input_at and await self.speak_assignment(language):
@@ -431,7 +455,8 @@ class VoiceSession:
             )
         )
 
-        if self.request_spoken and result.get("state") == "searching_driver":
+        if (name == "youtube" and result.get("spoken") is True
+                or self.receipt_spoken and result.get("state") == "searching_driver"):
             self.clear_fare_speech()
             self.speech_complete.set()
         elif (name in FARE_TOOLS or name in SAFETY_TOOLS or name == "youtube") and not result.get("busy"):
@@ -506,7 +531,7 @@ class VoiceSession:
     async def read_verified_prefix(self):
         # Only the receive pump releases audio, in order. At turn completion
         # the full audio and transcript are always checked before arming consent.
-        if self.played_prefix or self.safety_turn or self.repairing or self.local_question or self.request_spoken:
+        if self.played_prefix or self.safety_turn or self.repairing or self.local_question or self.receipt_spoken:
             return
         if self.prefix_review is not None:
             if self.prefix_review.done() and self.prefix_version == (self.evidence.version, self.ride.ticket):
@@ -625,7 +650,7 @@ class VoiceSession:
                 self.input_received.set()
                 self.last_input_at = time.monotonic()
                 self.chat_stream = self.local_question = self.direct_audio = False
-                self.request_spoken = False
+                self.receipt_spoken = False
                 self.last_rider_words = (self.last_rider_words + rider)[-180:]
                 self.safety_turn = False
                 if self.diagnostic_id:
@@ -636,7 +661,7 @@ class VoiceSession:
             if msg.get("goAway"):
                 await self.trace("provider_go_away", timeLeft=msg["goAway"].get("timeLeft"))
             calls = msg.get("toolCall", {}).get("functionCalls", [])
-            if (self.local_question or self.request_spoken) and not rider:
+            if (self.local_question or self.receipt_spoken) and not rider:
                 # The rider already heard the server-owned question. A model echo
                 # must neither play nor dispatch a subsequent phone operation.
                 for fc in calls:
@@ -655,7 +680,7 @@ class VoiceSession:
             self.output_words += content.get("outputTranscription", {}).get("text", "")
             for part in content.get("modelTurn", {}).get("parts", []):
                 blob = part.get("inlineData", {})
-                if not blob.get("mimeType", "").startswith("audio/") or self.local_question or self.request_spoken:
+                if not blob.get("mimeType", "").startswith("audio/") or self.local_question or self.receipt_spoken:
                     continue
                 self.clear_fare_speech()
                 if self.chat_stream and self.idle_for_chat():

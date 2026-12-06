@@ -7,15 +7,24 @@ YOUTUBE_DECLARATION = {
     "name": "youtube",
     "description": "Search YouTube, play the first visible video for the requested song or topic, "
                    "or control the currently visible YouTube player. Preserve names in the user's language. "
-                   "Use search for a request to show results and play for a request to watch or listen. "
+                   "For a request to play a song, artist or genre (including laga do), use play directly. "
+                   "Use search only when asked for choices or results. "
                    "Use choose with its one-based number for a row from the most recent search. "
                    "Ask which song or topic if missing. Report only the returned observation.",
     "parameters": {"type": "OBJECT", "properties": {
         "action": {"type": "STRING", "enum": list(ACTIONS)},
         "number": {"type": "INTEGER", "description": "One-based result number, only for choose."},
         "query": {"type": "STRING", "description": "Song, artist, video name or topic for search/play."},
-    }, "required": ["action"]},
+        "reply_language": {"type": "STRING", "description": "ISO code for the language the user spoke. A song's language does not determine the reply language."},
+        "needs_details": {"type": "BOOLEAN", "description": "True if the user wants a title, options, explanation or other information in addition to controlling playback."},
+    }, "required": ["action", "reply_language"]},
 }
+
+PLAYBACK_RECEIPTS = {
+    "playing": {"en": "It's playing.", "hi": "चल रहा है।", "bn": "চলছে।"},
+    "paused": {"en": "Paused.", "hi": "रोक दिया है।", "bn": "থামিয়ে দিয়েছি।"},
+}
+
 
 OUTCOMES = {
     "play": {"playing", "video_opened", "search_results", "ad_before_video"},
