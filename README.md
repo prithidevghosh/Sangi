@@ -26,17 +26,22 @@ The first phone trial can end by declining the fare. A spoken approval in the re
 ## How it works
 
 ```mermaid
-flowchart LR
-  Rider((Rider)) <-->|Speech| Phone[Android / Expo development client]
-  Phone <-->|HTTPS session + secure WebSocket| API[FastAPI backend]
-  API <-->|Live audio and tool calls| Gemini[Gemini Live]
-  API -->|Reserve before booking| DB[(SQLite booking checkpoint)]
-  Phone <-->|Read visible controls and perform approved taps| Uber[Uber Android app]
+flowchart TD
+  Person((You)) <-->|Speak and listen| Phone[Sangi on Android]
+  Phone <-->|Live audio, device commands and observations| API[FastAPI on Cloud Run]
+  API <-->|Understand speech and choose tools| Gemini[Gemini Live]
+  API -->|Check the current step, quote and consent| Ride[Uber booking rules]
+  Ride -->|Reserve before the booking tap| DB[(Firestore in the pilot, SQLite locally)]
+  Phone <-->|Read the screen and perform approved actions| Apps[Uber and YouTube apps]
+  Phone -->|Carrier signal, checklist or shared message| Safety[Android safety checks]
+  API <-->|Check proposed speech against observed facts| Guard[Gemini Flash-Lite speech verifier]
 ```
 
-The backend holds the Gemini credential, configures the model and its tools, and manages the ride state. It selects the vehicle from observed offers, issues short-lived approval tickets and records a booking operation before asking the device to submit. Android captures and plays audio, operates Uber and verifies the focused window and exact quote immediately before tapping. Both sides retain a checkpoint when the outcome is uncertain. [API and implementation guide](preparation.md)
+Gemini Live understands requests in the user's language and chooses among Sangi's registered tools. For example, the rider supplies any destination, Gemini extracts the search phrase, and Android returns the actual matches from Uber. YouTube similarly reports the visible title and player state. For scam questions the tool evaluates warning signs. Call screening uses carrier signals and the user's report. Shared message text is checked on the phone.
 
-Ordinary conversation streams from Gemini Live as audio arrives. For a new ride without a destination, Sangi can play a ready-to-use Hindi or English question. Action-related speech, uncertain context and booking confirmations use a second Vertex model, Gemini 3.1 Flash-Lite on the global endpoint, to check the proposed audio and transcript against the latest device evidence before playback. These protected replies add verification time and model usage. The backend compares the classified booking claim with the device receipt and checks the exact price for a booking question. A rejected reply gets one spoken correction attempt. If verification remains unavailable, Sangi plays a recorded uncertainty message. Diagnostics distinguish withheld speech from speech delivered to the phone.
+The ride workflow is written in code. The backend tracks the current step and issues a short-lived ticket for the displayed quote. Booking requires a fresh reply matching one of the accepted approval phrases, so an unfamiliar way of saying yes can require another turn. Android checks the focused Uber window and exact quote again before tapping. The backend records the operation before dispatch to prevent duplicate requests. [Booking rules](backend/rides.py) · [Approval phrases](backend/affirmations.json)
+
+Ordinary chat can stream immediately. For generated action replies, a second model checks the actual audio and transcript against the latest tool and phone observations. On a paid review the backend also checks the exact amount, including paise. Once Uber shows it is searching for a driver, Sangi can play a reviewed English or Hindi “request sent” recording immediately. Other languages use the verified spoken reply. Only an assigned driver on Uber's screen supports announcing a confirmed ride. If a generated reply fails verification, Sangi tries one correction and can then play a recorded uncertainty message. [Voice session](backend/voice.py) · [Speech checks](backend/speech_guard.py)
 
 ## Music, videos and scam checks
 
