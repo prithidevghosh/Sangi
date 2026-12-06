@@ -82,6 +82,16 @@ export default function SettingsScreen({onBack, ride, api}) {
             onPress={() => systemSettings(() => Linking.sendIntent('android.settings.ACCESSIBILITY_SETTINGS'))} />
         </View>
         <View style={styles.section}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>Pickup location</Text>
+          <Text style={styles.copy}>Sangi checks your location when you ask Uber to pick you up where you are.</Text>
+          <View style={styles.line}><Text style={styles.field}>Phone location</Text><Text style={styles.value}>{ride?.phoneLocationOn ? 'On' : 'Off'}</Text></View>
+          {!ride?.phoneLocationOn && <LinkButton label="Open phone location settings"
+            onPress={() => systemSettings(() => Linking.sendIntent('android.settings.LOCATION_SOURCE_SETTINGS'))} />}
+          <View style={styles.line}><Text style={styles.field}>Precise location</Text><Text style={styles.value}>{ride?.precisePickupAllowed ? 'Allowed' : 'Off'}</Text></View>
+          {!ride?.precisePickupAllowed && <LinkButton label="Manage Sangi’s permissions"
+            onPress={() => systemSettings(() => Linking.openSettings())} />}
+        </View>
+        <View style={styles.section}>
           <Text accessibilityRole="header" style={styles.sectionTitle}>Voice</Text>
           <View style={styles.line}><Text style={styles.field}>Reply language</Text><Text style={styles.value}>Automatic</Text></View>
           <Text style={styles.copy}>Sangi follows the language you speak.</Text>

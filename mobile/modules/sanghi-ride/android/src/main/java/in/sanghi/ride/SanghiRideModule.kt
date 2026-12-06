@@ -42,6 +42,8 @@ class SanghiRideModule : Module() {
             val voice = Voice.active
             mapOf(
                 "accessEnabled" to (RideAccess.current != null),
+                "precisePickupAllowed" to (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED),
+                "phoneLocationOn" to context.getSystemService(android.location.LocationManager::class.java).isLocationEnabled,
                 "micAllowed" to (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED),
                 "needsInvite" to (BuildConfig.DEVICE_CREDENTIAL.isEmpty() && !context.getSharedPreferences("pilot", 0).getBoolean(BuildConfig.API_ORIGIN, false)),
                 "listening" to (voice != null),

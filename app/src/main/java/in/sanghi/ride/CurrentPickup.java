@@ -103,26 +103,30 @@ public final class CurrentPickup extends Activity implements LocationListener {
         locations.requestLocationUpdates(provider, 0, 0, this);
         listening = true;
         var last = locations.getLastKnownLocation(provider);
-        if (usable(last)) { onLocationChanged(last); return; }
+        if (usable(last, false)) { onLocationChanged(last); return; }
       } catch (IllegalArgumentException | SecurityException ignored) { }
     }
     if (!listening) request.complete("", NO_FIX);
   }
 
-  private static boolean usable(Location fix) {
+  private static boolean usable(Location fix, boolean liveUpdate) {
     if (fix == null || !fix.hasAccuracy() || !(fix.getAccuracy() > 0 && fix.getAccuracy() <= 65)) return false;
     long age = SystemClock.elapsedRealtimeNanos() - fix.getElapsedRealtimeNanos();
-    return age >= 0 && age <= 15000000000L;
+    if (age >= 0) return age <= 15000000000L;
+    // Some GPS HALs put a wall-clock timestamp in the elapsed-time field.
+    // Only accept such a fix from an active listener and independently check its age.
+    long wallAge = System.currentTimeMillis() - fix.getTime();
+    return liveUpdate && wallAge >= -1000 && wallAge <= 15000;
   }
 
   @Override public void onLocationChanged(Location fix) {
-    if (resolving || pending != request || !usable(fix)) return;
+    if (resolving || pending != request || !usable(fix, true)) return;
     resolving = true;
     stopUpdates();
     final var job = request;
     new Thread(() -> {
       String street = nearbyStreet(fix);
-      job.main.post(() -> job.complete(street, NO_FIX));
+      job.main.post(() -> job.complete(street, "I found your location, but could not identify a nearby street. What pickup landmark should I use?"));
     }, "pickup-geocoder").start();
   }
 
