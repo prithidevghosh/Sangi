@@ -79,6 +79,8 @@ class Evidence:
         self.version += 1
         self.tool = name
         self.result = {k: result[k] for k in FIELDS if k in result}
+        if name == "ride_status" and result.get("state") == "quote_only" and result.get("ok") is True:
+            self.status = "not_requested"
         if name in {"get_current_date", "get_current_weather"}:
             self.result = result.copy()
 
@@ -107,7 +109,9 @@ destinations, unobserved prices, fabricated driver details, or identifiers. A bo
 confirmation number is never available. Normal chat, intentions, questions, short place names,
 translated/transliterated labels, safe clarification and uncertainty are fine. A question or future
 intention is not a completed action. Use only supplied tool/phone evidence for action claims.
-Quote/review means no ride was requested. Searching_driver means requested and awaiting a driver;
+For a last_observed result allow only an explicitly historical observation with current status
+unverified. Classify such a past-only statement as unknown. A saved quote_only checkpoint
+only means Sangi did not request that particular ride. Quote/review means no ride was requested. Searching_driver means requested and awaiting a driver;
 it cannot be called booked or confirmed. Only driver_assigned can be called booked or confirmed.
 If the speaker says a request is pending classify requested. If several booking claims are made,
 choose the strongest and mark supported false if ANY is unsupported. A verified driver detail

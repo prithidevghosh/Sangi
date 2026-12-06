@@ -23,6 +23,8 @@ For rides, enable **Sangi ride assistance** under **Settings**. Uber must be sig
 
 The first phone trial can end by declining the fare. A spoken approval in the real Uber app can dispatch a paid ride.
 
+After reopening Sangi, ask “Did I book the ride or only check the fare?” Sangi checks Uber’s current screen and the saved ride checkpoint. If it cannot read the current outcome, it identifies the last observation or an unresolved booking attempt. Asking for status never requests a ride.
+
 ## How it works
 
 ```mermaid

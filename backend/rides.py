@@ -394,6 +394,44 @@ class Ride:
         return await self.handle("confirm_destination", {**args, "ticket": self.ticket,
                                                         "number": self.options.index(wanted) + 1})
 
+    async def read_status(self):
+        if self.state == "need_pickup" and self.pickup_question:
+            if time.monotonic() >= self.expires:
+                return self.need_pickup(self.pickup_question["instruction"], self.pickup_question.get("question_to_ask"))
+            return self.pickup_question
+        seen = await self.execute("status", {"openUber": True} if self.state == "idle" else {})
+        pending = self.store.pending(self.device) or seen.get("localPending") is True
+        if (self.state == "review" and seen.get("ok") is not False and not pending
+                and str(seen.get("state", "")).lower() == "review"):
+            return {**self.ask("review"), **self.quote, "booking_status": "not_requested",
+                    "message": "Uber is showing the quote. I haven’t requested this ride.",
+                    "instruction": "Read this quote and ask whether to book it."}
+        if seen.get("ok") is True and seen.get("state") in {
+                "searching_driver", "driver_assigned", "trip_cancelled", "trip_ended"}:
+            return seen
+        # A reservation precedes the tap. Neither it nor an old UI message proves dispatch.
+        last = seen.get("lastRideState")
+        if not pending and last == "quote_only":
+            return {"ok": True, "state": "quote_only", "booking_status": "not_requested",
+                    "message": "Sangi last checked a fare and did not request that ride."}
+        history = {
+            "searching_driver": "Uber was looking for a driver",
+            "driver_assigned": "Uber showed an assigned driver",
+            "trip_ended": "Uber showed a completed trip",
+            "trip_cancelled": "Uber showed a cancelled trip",
+        }
+        at = seen.get("lastRideAt")
+        if last in history and type(at) is int and at > 0:
+            age = (int(time.time() * 1000) - at) // 60000
+            when = f" ({age} minutes ago)" if age >= 0 else ""
+            return {"ok": True, "state": "last_observed",
+                    "message": f"At the last check{when}, {history[last]}. The current ride status is unverified."}
+        if pending:
+            return {"ok": False, "state": "UNCERTAIN",
+                    "message": "Sangi began a booking attempt. I cannot verify whether Uber received it."}
+        return {"ok": False, "state": "unknown_ride_status",
+                "message": "I cannot verify the ride from Uber or a saved Sangi booking record."}
+
     async def handle(self, name, args):
         if self.correcting_drop(name, args):
             return await self.change_drop_choice(args)
@@ -422,17 +460,7 @@ class Ride:
                 return error("Ask for a destination and search it with fare_only enabled to check this trip’s fares.")
             return await self.read_fares()
         if name == "ride_status":
-            if self.state == "need_pickup" and self.pickup_question:
-                if time.monotonic() >= self.expires:
-                    return self.need_pickup(self.pickup_question["instruction"], self.pickup_question.get("question_to_ask"))
-                return self.pickup_question
-            seen = await self.execute("status", {})
-            if (self.state == "review" and seen.get("ok") is not False and not self.store.pending(self.device)
-                    and str(seen.get("state", "")).lower() == "review"):
-                return {**self.ask("review"), **self.quote, "booking_status": "not_requested",
-                        "message": "Uber is showing the quote. I haven’t requested this ride.",
-                        "instruction": "Read this quote and ask whether to book it."}
-            return seen
+            return await self.read_status()
         if name == "stop_task":
             self.reset()
             return await self.execute("stop", {})
