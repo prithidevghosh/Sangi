@@ -32,6 +32,28 @@ class LiveTurnTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(event["event"], "tool_result")
 
 
+    async def test_assignment_announces_new_visible_fields_without_repeating_or_booking(self):
+        session = VoiceSession(AsyncMock(), "", "", "", "tester", None)
+        session.google = AsyncMock()
+        session.speech_complete.set()
+        def observation(**fields):
+            return {"ok": True, "state": "driver_assigned", "details": fields}
+        session.command = AsyncMock(side_effect=[
+            {"state": "REQUESTED"}, {"ok": True, "state": "searching_driver"},
+            observation(driver="Asha"), observation(driver="Asha"),
+            observation(driver="Asha", car="White Swift", plate="KA 01 AB 2345", eta="4 min", pin="1234"),
+        ])
+        with patch("backend.voice.TRIP_STATUS_INTERVAL", 0):
+            await session.watch_driver({"ok": True, "state": "searching_driver"})
+        messages = [json.loads(c.args[0])["realtimeInput"]["text"] for c in session.google.send.await_args_list]
+        self.assertEqual(len(messages), 2)
+        self.assertIn("Asha", messages[0])
+        self.assertNotIn("Asha", messages[1])
+        for part in ("White Swift", "KA 01 AB 2345", "4 min"):
+            self.assertIn(part, messages[1])
+        self.assertNotIn("1234", messages[1])
+        self.assertTrue(all(c.args == ("status", {}) for c in session.command.await_args_list))
+
     async def test_silent_fare_result_requests_speech_once_without_reissuing_a_device_command(self):
         session = VoiceSession(AsyncMock(), "", "", "", "tester", None)
         session.google = AsyncMock()

@@ -104,6 +104,9 @@ class VoiceSession:
                 reply = error("I couldn’t read Uber’s fares in time. Ask me to check this trip again.")
             else:
                 reply = error("The phone could not verify the action. Check Uber before trying again.")
+                if name == "book_ride" and self.ride.store.pending(self.ride.device):
+                    reply = error("I’m checking whether Uber received the request. Don’t request it again.",
+                                  state="UNCERTAIN")
         if name == "stop_task" and self.trip_watch:
             self.trip_watch.cancel()
             self.trip_watch = None
@@ -111,7 +114,9 @@ class VoiceSession:
         observed = reply.get("ok") and state in {"searching_driver", "driver_assigned"}
         if name in {"book_ride", "ride_status"} and observed:
             reply["instruction"] = (
-                "Tell the rider now in their language that Uber received the request and is looking for a driver."
+                "Say only the equivalent of ‘Request sent. Uber is looking for a driver.’ "
+                "For Hindi: ‘रिक्वेस्ट भेज दी है। Uber अभी ड्राइवर ढूँढ रहा है।’ "
+                "A driver hasn't accepted yet; avoid wording that says the ride is booked or confirmed."
                 if state == "searching_driver" else
                 "Tell the rider Uber has assigned their ride. Read only the available driver, car, plate and pickup ETA. "
                 "Say the plate in small groups. Never guess a missing field."
@@ -211,6 +216,8 @@ class VoiceSession:
         await self.trace("fare_speech_retry", tool=name)
         details = {k: result[k] for k in ("state", "details", "message", "options", "question_to_ask", "fares", "vehicle", "fare", "pickup", "destination")
                    if k in result}
+        if name in {"book_ride", "ride_status"} and result.get("instruction"):
+            details["what_to_say"] = result["instruction"]
         if "spoken_options" in result:
             details["options"] = result["spoken_options"]
         try:
