@@ -15,13 +15,10 @@ public final class Home extends Activity {
   static final String OPEN_SETTINGS = "in.sanghi.ride.OPEN_SETTINGS";
   static final String OPEN_ACCESS = "in.sanghi.ride.OPEN_ACCESS";
 
-  boolean openedForControls() {
-    return OPEN_SETTINGS.equals(getIntent().getAction())
-        || OPEN_ACCESS.equals(getIntent().getAction());
-  }
-
-  static final int INK = 0xff293d64, PAPER = 0xfffaf4e8, MUTED = 0xff525b64, RULE = 0xffc9c1af;
+  static final int INK = 0xff1e3251, PAPER = 0xfffff9ef, MUTED = 0xff485765, RULE = 0xffe5d9c7, APRICOT = 0xfffde2c2;
+  private boolean inSettings;
   private TextView status, details, button, setup;
+  private TextView callShortcut, callFooter;
   private VoiceWaveView wave;
   private ImageView dialIcon;
   private Typeface serif;
@@ -69,49 +66,89 @@ public final class Home extends Activity {
     super.onCreate(b);
     getSharedPreferences("vault", 0).edit().clear().apply();
     serif = Typeface.createFromAsset(getAssets(), "type/InstrumentSerif-Regular.ttf");
+    getWindow().setStatusBarColor(APRICOT);
+    getWindow().setNavigationBarColor(PAPER);
+    if (OPEN_SETTINGS.equals(getIntent().getAction())) settings();
+    else {
+      showHome();
+      if (OPEN_ACCESS.equals(getIntent().getAction())) access();
+    }
+  }
+
+  TextView heading(String text, int size) {
+    TextView view = label(text, size, INK);
+    view.setTypeface(serif);
+    view.setLetterSpacing(-.025f);
+    view.setAccessibilityHeading(true);
+    return view;
+  }
+
+  GradientDrawable panel(int radius) {
+    GradientDrawable bg = box(PAPER, 0, 0);
+    float r = dp(radius);
+    bg.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
+    return bg;
+  }
+
+  void pad(View v, int left, int top, int right, int bottom) {
+    v.setPadding(dp(left), dp(top), dp(right), dp(bottom));
+  }
+
+  ScrollView pageScroll() {
     ScrollView scroll = new ScrollView(this);
     scroll.setFillViewport(true);
+    scroll.setVerticalScrollBarEnabled(false);
     scroll.setFitsSystemWindows(true);
-    scroll.setBackgroundColor(PAPER);
+    scroll.setBackgroundColor(APRICOT);
+    return scroll;
+  }
+
+  void showHome() {
+    inSettings = false;
+    ScrollView homeScroll = pageScroll();
     LinearLayout page = column();
-    page.setPadding(dp(24), dp(20), dp(24), dp(22));
-    scroll.addView(page);
-    setContentView(scroll);
+    LinearLayout pages = column();
+    homeScroll.addView(pages);
+    pages.addView(page);
+    setContentView(homeScroll);
     LinearLayout bar = new LinearLayout(this);
+    pad(bar, 24, 10, 24, 0);
     bar.setGravity(Gravity.CENTER_VERTICAL);
     page.addView(bar);
-    TextView word = label("Sangi", 38, INK);
-    word.setTypeface(serif);
-    bar.addView(word, new LinearLayout.LayoutParams(0, -2, 1));
+    bar.addView(heading("Sangi", 53), new LinearLayout.LayoutParams(0, -2, 1));
     setup = label("Settings", 16, INK);
     setup.setGravity(Gravity.CENTER);
-    setup.setPadding(dp(16), 0, dp(16), 0);
-    setup.setBackground(box(PAPER, 28, RULE));
-    setup.setOnClickListener(v -> settings());
+    pad(setup, 15, 0, 15, 0);
+    setup.setBackground(box(APRICOT, 24, 0xffccad8a));
+    setup.setCompoundDrawablesWithIntrinsicBounds(R.drawable.settings_sliders, 0, 0, 0);
+    setup.setCompoundDrawablePadding(dp(8));
+    setup.setOnClickListener(v -> startActivity(new Intent(this, Home.class).setAction(OPEN_SETTINGS)));
     bar.addView(setup, -2, dp(48));
-    ImageView artwork = new ImageView(this);
-    artwork.setImageResource(R.drawable.sangi_radio);
-    artwork.setScaleType(ImageView.ScaleType.FIT_CENTER);
-    page.addView(artwork, new LinearLayout.LayoutParams(-1, dp(250), 1));
-    details = label("", 16, MUTED);
-    page.addView(details);
-    page.addView(new Space(this), new LinearLayout.LayoutParams(1, dp(22), 1));
-    status = label("", 16, MUTED);
-    status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    page.addView(status);
-    gap(page, 10);
-    button = label("Talk to Sangi", 22, PAPER);
-    button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-    button.setGravity(Gravity.CENTER);
-    button.setBackground(box(INK, 34, 0));
-    button.setOnClickListener(
-        v -> {
-          if (Voice.active != null) {
-            Voice.active.live.endReason = "user_stop";
-            stopService(new Intent(this, Voice.class));
-          }
-          else begin();
-        });
+    FrameLayout gallery = new FrameLayout(this);
+    page.addView(gallery, new LinearLayout.LayoutParams(-1, -2, 1));
+    var display = getResources().getDisplayMetrics();
+    int artSize = Math.min(dp(340), Math.min(display.widthPixels - dp(48), (int)(display.heightPixels * .36f)));
+    for (int res : new int[]{R.drawable.sangi_radio, R.drawable.sangi_paper_edge}) {
+      ImageView image = new ImageView(this);
+      image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      image.setImageResource(res);
+      image.setScaleType(ImageView.ScaleType.FIT_XY);
+      gallery.addView(image, new FrameLayout.LayoutParams(artSize, artSize, Gravity.CENTER));
+    }
+    homeScroll.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+      int viewport = bottom - top - v.getPaddingTop() - v.getPaddingBottom();
+      if (page.getMinimumHeight() == viewport || viewport <= 0) return;
+      page.setMinimumHeight(viewport);
+      int side = Math.min(dp(340), Math.min(right - left - dp(48), (int)(viewport * .36)));
+      for (int i = 0; i < gallery.getChildCount(); i++) {
+        gallery.getChildAt(i).setLayoutParams(new FrameLayout.LayoutParams(side, side, Gravity.CENTER));
+      }
+    });
+    LinearLayout controls = column();
+    controls.setGravity(Gravity.CENTER_HORIZONTAL);
+    controls.setBackground(panel(36));
+    pad(controls, 20, 8, 20, 26);
+    page.addView(controls, -1, -2);
     FrameLayout dial = new FrameLayout(this);
     dial.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
     wave = new VoiceWaveView(this);
@@ -120,32 +157,61 @@ public final class Home extends Activity {
     dialFace.setImageResource(R.drawable.voice_dial);
     dial.addView(dialFace, new FrameLayout.LayoutParams(dp(118), dp(118), Gravity.CENTER));
     dialIcon = new ImageView(this);
-    dialIcon.setColorFilter(INK);
-    dial.addView(dialIcon, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
+    dial.addView(dialIcon, new FrameLayout.LayoutParams(dp(40), dp(49), Gravity.CENTER));
+    dialIcon.setTranslationY(-dp(8));
+    controls.addView(dial, -1, dp(144));
+    button = heading("Talk to Sangi", 39);
+    button.setAccessibilityHeading(false);
+    button.setGravity(Gravity.CENTER);
+    button.setOnClickListener(v -> {
+      if (Voice.active == null) begin();
+      else {
+        Voice.active.live.endReason = "user_stop";
+        stopService(new Intent(this, Voice.class));
+      }
+    });
     dial.setOnClickListener(v -> button.performClick());
-    page.addView(dial, -1, dp(160));
-    page.addView(button, -1, dp(56));
-    Button callCheck = new Button(this);
-    callCheck.setText("Check this call");
-    callCheck.setAllCaps(false);
-    callCheck.setOnClickListener(v -> startActivity(new Intent(this, CallCheckActivity.class)));
-    page.addView(callCheck);
-    if (OPEN_SETTINGS.equals(getIntent().getAction())) settings();
-    else if (OPEN_ACCESS.equals(getIntent().getAction())) access();
+    controls.addView(button, -1, -2);
+    status = label("", 17, MUTED);
+    status.setGravity(Gravity.CENTER);
+    status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    gap(controls, 5);
+    controls.addView(status, -1, -2);
+    details = label("", 16, MUTED);
+    details.setGravity(Gravity.CENTER);
+    controls.addView(details, -1, -2);
+    callShortcut = callCheckLink();
+    controls.addView(callShortcut, -1, dp(48));
+    callFooter = callCheckLink();
+    callFooter.setBackgroundColor(PAPER);
+    pages.addView(callFooter, -1, dp(48));
+    refresh();
+  }
+
+  TextView callCheckLink() {
+    TextView call = label("Check this call", 16, INK);
+    call.setGravity(Gravity.CENTER);
+    call.setOnClickListener(v -> startActivity(new Intent(this, CallCheckActivity.class)));
+    return call;
   }
 
   void refresh() {
+    if (inSettings) return;
     var prefs = getSharedPreferences("ride", 0);
-    String msg = prefs.getString(Voice.active != null || prefs.getBoolean("pending", false)
-        ? "message" : "voiceNotice", "");
-    if (!msg.contentEquals(details.getText())) details.setText(msg);
-    String state = Voice.active != null ? Voice.active.caption : "Ready when you are";
-    if (!state.contentEquals(status.getText())) status.setText(state);
-    String action = Voice.active != null ? "End voice session" : needsInvite() ? "Activate this phone" : "Talk to Sangi";
-    if (!action.contentEquals(button.getText())) button.setText(action);
     boolean talking = Voice.active != null;
+    boolean callNeedsAttention = CallProtection.blocksPayment(this);
+    callShortcut.setVisibility(callNeedsAttention ? View.VISIBLE : View.GONE);
+    callFooter.setVisibility(callNeedsAttention ? View.GONE : View.VISIBLE);
+    String msg = prefs.getString(talking || prefs.getBoolean("pending", false) ? "message" : "voiceNotice", "");
+    if (!msg.contentEquals(details.getText())) details.setText(msg);
+    details.setVisibility(msg.isEmpty() ? View.GONE : View.VISIBLE);
+    String state = talking ? Voice.active.caption : needsInvite() ? "Enter your tester invite code to start talking." : "Tap the mic and speak in your language.";
+    if (!state.contentEquals(status.getText())) status.setText(state);
+    String action = talking ? "End conversation" : needsInvite() ? "Activate this phone" : "Talk to Sangi";
+    if (!action.contentEquals(button.getText())) button.setText(action);
     wave.setVisibility(talking && android.animation.ValueAnimator.areAnimatorsEnabled() ? View.VISIBLE : View.INVISIBLE);
-    dialIcon.setImageResource(talking ? android.R.drawable.ic_media_pause : android.R.drawable.ic_btn_speak_now);
+    dialIcon.setImageResource(talking ? R.drawable.dial_stop : R.drawable.dial_microphone);
+    dialIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
   }
 
   boolean needsInvite() {
@@ -230,65 +296,136 @@ public final class Home extends Activity {
                 (d, w) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
             .setNegativeButton("Later", null)
             .show();
-    if (openedForControls()) notice.setOnDismissListener(d -> finish());
+    if (OPEN_ACCESS.equals(getIntent().getAction())) notice.setOnDismissListener(d -> finish());
   }
 
+  private TextView accessState, micState, preciseState, locationState;
+
   void settings() {
-    LinearLayout l = column();
-    l.setPadding(dp(22), dp(12), dp(22), 0);
-    l.addView(
-        label(
-            "Sangi connects to its voice server when you tap Talk. The microphone stays active"
-                + " while you use Uber.",
-            16,
-            MUTED));
-    gap(l, 12);
-    var locationManager = getSystemService(android.location.LocationManager.class);
-    String permissionStatus = "App assistance: " + (RideAccess.current != null ? "On" : "Off")
-        + "\nPhone location: " + (locationManager != null && locationManager.isLocationEnabled() ? "On" : "Off")
-        + "\nPrecise location: " + permissionState(Manifest.permission.ACCESS_FINE_LOCATION)
-        + "\nMicrophone: " + permissionState(Manifest.permission.RECORD_AUDIO)
-        + "\nReply language: Automatic";
-    l.addView(label(permissionStatus, 16, MUTED));
-    Button perm = new Button(this);
-    perm.setAllCaps(false);
-    perm.setText("Ride accessibility settings");
-    l.addView(perm);
-    Button location = new Button(this);
-    location.setText("Phone location settings");
-    location.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)));
-    l.addView(location);
-    Button permissions = new Button(this);
-    permissions.setText("Microphone and location permissions");
-    permissions.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-        android.net.Uri.fromParts("package", getPackageName(), null))));
-    l.addView(permissions);
-    Button calls = new Button(this);
-    calls.setText("Call protection settings");
-    calls.setOnClickListener(v -> startActivity(new Intent(this, CallCheckActivity.class)));
-    l.addView(calls);
-    var clear = new Button(this);
-    clear.setAllCaps(false);
-    clear.setText("Review previous booking");
-    l.addView(clear);
-    clear.setOnClickListener(v -> reviewCheckpoint());
-    var settingsScroll = new ScrollView(this);
-    settingsScroll.addView(l);
-    var shown =
-        new AlertDialog.Builder(this)
-            .setTitle("Sangi settings")
-            .setView(settingsScroll)
-            .setNegativeButton("Close", null)
-            .create();
-    if (openedForControls()) shown.setOnDismissListener(d -> finish());
-    shown.show();
-    shown.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-    perm.setOnClickListener(
-        v -> {
-          shown.setOnDismissListener(null);
-          shown.dismiss();
-          access();
-        });
+    inSettings = true;
+    ScrollView settingsScroll = pageScroll();
+    LinearLayout page = column();
+    settingsScroll.addView(page);
+    setContentView(settingsScroll);
+    LinearLayout header = column();
+    pad(header, 24, 10, 24, 22);
+    page.addView(header);
+    LinearLayout nav = new LinearLayout(this);
+    nav.setGravity(Gravity.CENTER_VERTICAL);
+    header.addView(nav);
+    TextView back = label("‹  Back", 17, INK);
+    back.setGravity(Gravity.CENTER_VERTICAL);
+    back.setContentDescription("Back to Sangi");
+    back.setOnClickListener(v -> finish());
+    nav.addView(back, new LinearLayout.LayoutParams(0, dp(48), 1));
+    nav.addView(heading("Sangi", 29));
+    gap(header, 10);
+    header.addView(heading("Settings", 53));
+    LinearLayout body = column();
+    body.setBackground(panel(32));
+    pad(body, 20, 20, 20, 20);
+    page.addView(body, new LinearLayout.LayoutParams(-1, -2, 1));
+    LinearLayout card = column();
+    pad(card, 19, 17, 19, 22);
+    card.setBackground(box(0xff243d60, 22, 0));
+    body.addView(card);
+    LinearLayout row = new LinearLayout(this);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    card.addView(row);
+    TextView title = heading("Ride assistance", 32);
+    title.setTextColor(PAPER);
+    row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+    accessState = label("", 16, 0xfffff5d7);
+    pad(accessState, 13, 4, 13, 4);
+    accessState.setBackground(box(0xff415873, 20, 0));
+    row.addView(accessState);
+    gap(card, 9);
+    TextView explanation = label("During a ride, Sangi reads Uber’s addresses and fare and taps the controls you approve. Selected ride details go to Gemini for voice replies.", 16, 0xffecf0f4);
+    explanation.setLineSpacing(dp(4), 1);
+    card.addView(explanation);
+    gap(card, 13);
+    rule(card, 0xff62758a);
+    link(card, "Manage ride access in Android", PAPER, v -> access());
+    LinearLayout voice = section(body, "Voice");
+    settingRow(voice, "Reply language").setText("Automatic");
+    copy(voice, "Sangi follows the language you speak.");
+    gap(voice, 12);
+    rule(voice, RULE);
+    gap(voice, 12);
+    micState = settingRow(voice, "Microphone");
+    copy(voice, "The mic stays on during a conversation, even when Uber is open.");
+    link(voice, "Manage microphone in Android", INK, v -> permissions());
+    rule(voice, RULE);
+    LinearLayout previous = section(body, "Previous booking");
+    copy(previous, "Check an earlier request if you’re unsure whether it went through.");
+    link(previous, "Review previous booking", INK, v -> reviewCheckpoint());
+    LinearLayout calls = section(body, "Scam protection");
+    copy(calls, "Check a caller’s request or share a message with Sangi to review its warning signs.");
+    link(calls, "Call protection settings", INK, v -> startActivity(new Intent(this, CallCheckActivity.class)));
+    LinearLayout pickup = section(body, "Pickup location");
+    locationState = settingRow(pickup, "Phone location");
+    preciseState = settingRow(pickup, "Precise location");
+    link(pickup, "Phone location settings", INK, v -> startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)));
+    link(pickup, "Manage Sangi’s permissions", INK, v -> permissions());
+    copy(pickup, "The same app assistance also lets Sangi check the YouTube title and playback controls when you ask.");
+    updateSettings();
+  }
+
+  void copy(LinearLayout parent, String text) {
+    gap(parent, 4);
+    var copy = label(text, 16, MUTED);
+    copy.setLineSpacing(dp(4), 1);
+    parent.addView(copy);
+  }
+
+  LinearLayout section(LinearLayout parent, String name) {
+    var section = column();
+    pad(section, 5, 23, 5, 0);
+    parent.addView(section);
+    section.addView(heading(name, 30));
+    gap(section, 9);
+    return section;
+  }
+
+  TextView settingRow(LinearLayout parent, String name) {
+    var row = new LinearLayout(this);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    parent.addView(row);
+    row.addView(label(name, 18, INK), new LinearLayout.LayoutParams(0, -2, 1));
+    var value = label("", 16, 0xff38645c);
+    row.addView(value);
+    return value;
+  }
+
+  void link(LinearLayout parent, String name, int color, View.OnClickListener click) {
+    var row = new LinearLayout(this);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    row.setMinimumHeight(dp(48));
+    row.setOnClickListener(click);
+    var title = label(name, 16, color);
+    title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+    row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+    row.addView(label("›", 20, color));
+    parent.addView(row);
+  }
+
+  void rule(LinearLayout parent, int color) {
+    View line = new View(this);
+    line.setBackgroundColor(color);
+    parent.addView(line, -1, dp(1));
+  }
+
+  void permissions() {
+    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        android.net.Uri.fromParts("package", getPackageName(), null)));
+  }
+
+  void updateSettings() {
+    accessState.setText(RideAccess.current != null ? "On" : "Off");
+    micState.setText(permissionState(Manifest.permission.RECORD_AUDIO));
+    preciseState.setText(permissionState(Manifest.permission.ACCESS_FINE_LOCATION));
+    var mgr = getSystemService(android.location.LocationManager.class);
+    locationState.setText(mgr != null && mgr.isLocationEnabled() ? "On" : "Off");
   }
 
   String permissionState(String permission) {
@@ -382,6 +519,7 @@ public final class Home extends Activity {
 
   protected void onResume() {
     super.onResume();
+    if (inSettings) updateSettings();
     ui.post(repaint);
   }
 
