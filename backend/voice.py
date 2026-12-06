@@ -80,6 +80,7 @@ class VoiceSession:
         self.output_words = ""
         self.delivery = self.repair_timer = None
         self.repairing = False
+        self.explaining_quote_failure = False
         self.routine_version = None
         self.ride_language = ""
         self.last_rider_words = ""
@@ -497,6 +498,7 @@ class VoiceSession:
             # A Live rewording was already requested. If it also fails verification,
             # leave the microphone open and surface a visible retry, without inventing speech.
             self.ride.armed = False
+            self.explaining_quote_failure = False
             await self.phone.send_json({"type": "diagnostic", "event": "ride_speech_unavailable", "detail": {}})
             self.speech_complete.set()
             self.repairing = False
@@ -665,11 +667,26 @@ class VoiceSession:
                 self.cancel_repair_timer()
                 self.repair_timer = asyncio.create_task(self.await_repair())
                 return
+            if (not self.explaining_quote_failure and self.ride.state == "review"
+                    and self.ride.quote.get("fare") and self.evidence.status == "not_requested"):
+                # Two inaccurate fare questions must not leave the rider waiting in silence.
+                self.explaining_quote_failure = True
+                await self.google.send(json.dumps({"realtimeInput": {"text":
+                    "In the rider's language, say briefly: I couldn't read the price accurately. "
+                    "I haven't requested this ride. Ask me to check the fare again. "
+                    "Do not say a price, ask for approval or call a tool."}}))
+                self.cancel_repair_timer()
+                self.repair_timer = asyncio.create_task(self.await_repair())
+                return
+            await self.fallback()
+            return
+        if self.explaining_quote_failure and question != "none":
             await self.fallback()
             return
         await self.play(pcm[played_prefix:])
         await self.trace("transcript", speaker="sangi", text=words)
         self.repairing = False
+        self.explaining_quote_failure = False
         paid = self.ride.state in {"review", "final_pickup"}
         self.ride.armed = bool(ticket) and (not paid or question == self.ride.state)
         self.ride.reply = ""
@@ -709,7 +726,7 @@ class VoiceSession:
                 self.direct_audio = False
                 self.cancel_repair_timer()
                 self.discard_output()
-                self.repairing = False
+                self.repairing = self.explaining_quote_failure = False
             # Only audible, checked output can arm a paid-action ticket.
             self.ride.listen({k: content[k] for k in ("inputTranscription", "interrupted") if k in content})
             if rider:

@@ -218,3 +218,17 @@ class GuardTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result, (allowed, "none"))
             body = json.loads(gzip.decompress(post.await_args.kwargs["content"]))
             self.assertNotIn("2345", body["contents"][0]["parts"][0]["text"])
+
+    async def test_repeated_bad_fares_get_one_live_explanation_without_payment_permission(self):
+        self.session.ride.quote = self.quote
+        self.session.repairing = True
+        with self.verdict("none", "review", "165.40"):
+            await self.feed(self.audio(), {"outputTranscription": {"text": "Book at ₹165.40?"}, "turnComplete": True})
+        self.assertTrue(self.session.explaining_quote_failure)
+        self.assertIn("I haven't requested", self.session.google.send.await_args.args[0])
+        self.phone.send_json.assert_not_awaited()
+        with self.verdict("not_requested"):
+            await self.feed(self.audio(), {"outputTranscription": {"text": "I couldn't read the price accurately. Shall I check again?"}, "turnComplete": True})
+        self.assertFalse(self.session.ride.armed)
+        self.assertFalse(self.session.repairing)
+        self.assertTrue(any(c.args[0]["type"] == "audio" for c in self.phone.send_json.await_args_list))
