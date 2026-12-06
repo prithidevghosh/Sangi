@@ -27,6 +27,8 @@ SCENARIOS = (
     "fare_change",
     "compare_fares",
     "fare_retry",
+    "fare_during_dropoff",
+    "fare_already_open",
     "wrong_address",
     "decline",
     "missing_pickup",
@@ -163,6 +165,8 @@ def prepare(case, first):
         "multi": case == "multi_step",
         "compareFares": case in {"compare_fares", "fare_retry"},
         "loadingFares": case == "fare_retry",
+        "needsBranch": case == "fare_during_dropoff",
+        "dropAlreadySet": case == "fare_already_open",
         "missingPickup": case == "missing_pickup",
         "unknown": case == "uncertain",
     }
@@ -255,7 +259,7 @@ async def exercise(ws, case):
         assert counts() == 1
         return received
 
-    if case in {"current_location_off", "current_location_fix"}:
+    if case in {"current_location_off", "current_location_fix", "fare_during_dropoff", "fare_already_open"}:
         old_mode = shell("settings", "get", "secure", "location_mode")
         location_on = case == "current_location_fix"
         shell("cmd", "location", "set-location-enabled", str(location_on).lower())
@@ -295,7 +299,33 @@ async def exercise(ws, case):
             expected_pickup = pickup["options"][0].split(" · ")[0]
             await spoken_question()
             await user("हाँ")
-            options = await tool("confirm_pickup", {"ticket": pickup["ticket"], "number": 1}, "confirm")
+            pick_args = {"ticket": pickup["ticket"], "number": 1}
+            if case == "fare_during_dropoff":
+                await send({"toolCall": {"functionCalls": [{"id": "confirm", "name": "confirm_pickup", "args": pick_args}]}})
+                await asyncio.sleep(2)
+                await user("Kitna fare hai?")
+                await send({"toolCall": {"functionCalls": [{"id": "prices", "name": "list_ride_fares", "args": {}}]}})
+                for _ in range(2):
+                    failed = await response()
+                    assert failed.get("pickupKept") and failed.get("waitingFor") == "address_matches", failed
+                await spoken_question()
+                await user("Blue Peacock Library Central Branch")
+                options = await tool("search_destination", {"address": "Blue Peacock Library Central Branch"}, "refine")
+                assert options["state"] == "choose_destination", options
+                await spoken_question()
+                await user("first one")
+                result = await tool("confirm_destination", {"ticket": options["ticket"], "number": 1}, "drop")
+                assert result["fares"]["Uber Go"] == "₹184" and result["pickup"] == expected_pickup, result
+                assert counts() == 0
+                return received
+            options = await tool("confirm_pickup", pick_args, "confirm")
+            if case == "fare_already_open":
+                assert options.get("options") == ["Blue Peacock Library · Central branch"], options
+                await spoken_question()
+                await user("Yes, that branch")
+                review = await tool("confirm_destination", {"ticket": options["ticket"], "number": 1}, "displayed")
+                assert review["fare"] == "₹184" and review["pickup"] == expected_pickup and counts() == 0, review
+                return received
         finally:
             if feed:
                 feed.cancel()

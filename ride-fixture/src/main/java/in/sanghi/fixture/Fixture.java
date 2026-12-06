@@ -15,7 +15,7 @@ public final class Fixture extends Activity {
   LinearLayout page, results;
   String query = "", chosen = "", product = "Uber Go", state = "home";
   int price = 184;
-  boolean compareFares, loadingFares;
+  boolean compareFares, loadingFares, needsBranch, dropAlreadySet;
   String pickup = "Lake Road Gate 2";
   boolean multi, missingPickup, unknownResult, replaceOptions, submitted;
   final Handler ui = new Handler(Looper.getMainLooper());
@@ -47,6 +47,8 @@ public final class Fixture extends Activity {
           .putBoolean("missingPickup", getIntent().getBooleanExtra("missingPickup", false))
           .putBoolean("unknown", getIntent().getBooleanExtra("unknown", false))
           .commit();
+    dropAlreadySet = flags.getBoolean("dropAlreadySet", false);
+    needsBranch = flags.getBoolean("needsBranch", false);
     loadingFares = flags.getBoolean("loadingFares", false);
     compareFares = flags.getBoolean("compareFares", false);
     if (compareFares) product = "Auto";
@@ -92,7 +94,7 @@ public final class Fixture extends Activity {
   void search() {
     base();
     state = "search";
-    button(pickup, v -> editPickup()).setId(R.id.ub__location_edit_search_pickup_view);
+    button("Pickup: " + pickup, v -> editPickup()).setId(R.id.ub__location_edit_search_pickup_view);
     text("Enter destination");
     var input = new EditText(this);
     input.setSingleLine(true);
@@ -137,7 +139,13 @@ public final class Fixture extends Activity {
         var title = new TextView(Fixture.this);
         title.setText(name);
         row.addView(title);
-        row.setOnClickListener(v -> { pickup = name; search(); });
+        row.setOnClickListener(v -> {
+          pickup = name;
+          if (dropAlreadySet) {
+            chosen = "Blue Peacock Library · Central branch";
+            quote();
+          } else search();
+        });
         list.addView(row);
       }
     });
@@ -145,7 +153,7 @@ public final class Fixture extends Activity {
 
   void suggest() {
     results.removeAllViews();
-    if (query.isBlank()) return;
+    if (query.isBlank() || (needsBranch && !query.contains("Branch"))) return;
     for (String branch : new String[] {"North Gate", "South Gate"}) {
       String label = query + " · " + (replaceOptions ? "Revised " : "") + branch + ", Bengaluru";
       Button row = new Button(this);
