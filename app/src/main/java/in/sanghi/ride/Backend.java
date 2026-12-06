@@ -78,7 +78,6 @@ final class Backend {
               case 503 -> "Sangi’s voice service isn’t configured yet. Contact the project owner.";
               case 401 -> "This build needs to be paired with the Sangi backend.";
               case 403 -> "This invitation is invalid or has already been used.";
-              case 429 -> "Sangi’s pilot voice allowance has been reached. Try again tomorrow.";
               case 409 ->
                   "Another session or booking decision is still active. Check Uber and try again.";
               default -> "Sangi’s server returned HTTP " + r.code() + ".";

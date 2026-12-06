@@ -34,17 +34,11 @@ final class LiveSession extends WebSocketListener {
     flow = f;
   }
 
-  long activityAt = SystemClock.elapsedRealtime();
-
   void watch() {
     if (closed.get()) return;
     int mode = owner.getSystemService(AudioManager.class).getMode();
     if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION) {
       fail("Voice paused for a call. Return to Sangi to talk again.");
-      return;
-    }
-    if (SystemClock.elapsedRealtime() - activityAt > 180000) {
-      fail("Voice session ended after inactivity. Tap Talk to start again.");
       return;
     }
     main.postDelayed(this::watch, 1500);
@@ -108,7 +102,6 @@ final class LiveSession extends WebSocketListener {
                   }
                 });
         case "activity" -> main.post(() -> {
-          activityAt = SystemClock.elapsedRealtime();
           if (!heardUser) Log.i(TAG, "Gemini detected input speech");
           heardUser = true;
         });
