@@ -48,3 +48,13 @@ class YoutubeTest(unittest.IsolatedAsyncioTestCase):
         result = await youtube({"action": "pause", "uri": "https://untrusted.example"}, cmd)
         cmd.assert_awaited_once_with("youtube", {"action": "pause"})
         self.assertTrue(result["ok"])
+
+    async def test_pre_roll_is_not_a_playback_receipt(self):
+        observation = {"ok": True, "state": "ad_before_video", "title": "Morning Bhajan"}
+        for args in ({"action": "choose", "number": 1}, {"action": "play", "query": "morning bhajan"}):
+            reply = await youtube(args, AsyncMock(return_value=observation))
+            self.assertEqual(reply["state"], "ad_before_video")
+            self.assertEqual(reply["title"], "Morning Bhajan")
+        for action in ("pause", "resume", "status", "next"):
+            result = await youtube({"action": action}, AsyncMock(return_value=observation))
+            self.assertFalse(result["ok"])

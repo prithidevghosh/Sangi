@@ -126,7 +126,10 @@ class VoiceSession:
         self.pending[ident] = result
         started = time.monotonic()
         try:
-            await self.trace("device_command", command=name, commandId=ident, args=trace_fields(args))
+            traced = trace_fields(args)
+            if name == "youtube":
+                traced["action"] = args.get("action")
+            await self.trace("device_command", command=name, commandId=ident, args=traced)
             await self.phone.send_json(
                 {"type": "command", "id": ident, "action": name, "args": args}
             )

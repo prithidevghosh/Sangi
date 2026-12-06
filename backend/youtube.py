@@ -18,8 +18,8 @@ YOUTUBE_DECLARATION = {
 }
 
 OUTCOMES = {
-    "play": {"playing", "video_opened", "search_results"},
-    "search": {"search_results"}, "choose": {"playing", "video_opened"},
+    "play": {"playing", "video_opened", "search_results", "ad_before_video"},
+    "search": {"search_results"}, "choose": {"playing", "video_opened", "ad_before_video"},
     "pause": {"paused"}, "resume": {"playing"},
     "next": {"playing", "video_opened"}, "previous": {"playing", "video_opened"},
     "status": {"playing", "paused", "video_opened"},
@@ -28,6 +28,7 @@ MESSAGES = {
     "playing": "YouTube shows this video playing.",
     "paused": "YouTube shows this video paused.",
     "video_opened": "The video is open. I couldn't verify that playback started.",
+    "ad_before_video": "YouTube opened the selected video and is showing an ad. The video itself hasn't started playing yet.",
     "search_results": "YouTube is showing results for the search.",
 }
 PROBLEMS = {
@@ -35,6 +36,7 @@ PROBLEMS = {
     "unavailable": "I couldn’t open the YouTube app on this phone.",
     "control_unavailable": "I couldn’t verify that control in the YouTube player.",
     "unverified": "I couldn’t verify the requested action in YouTube.",
+    "ad_playing": "YouTube is showing an ad. I couldn’t verify the requested player control.",
 }
 
 
