@@ -22,11 +22,15 @@ android {
             buildConfigField 'String', 'DEVICE_CREDENTIAL', '"fixture-only"'
             buildConfigField 'String', 'API_CERT', '""'
             buildConfigField 'String', 'RIDE_PACKAGE', '"in.sanghi.fixture"'
+            buildConfigField 'String', 'YOUTUBE_PACKAGE', '"in.sanghi.fixture"'
         }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
-dependencies { implementation 'com.squareup.okhttp3:okhttp:4.9.2' }
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    implementation 'com.squareup.okhttp3:okhttp:4.9.2'
+}
 
 ext.sanghiRepoRoot = rootProject.projectDir
 apply from: new File(sanghiRepoRoot, 'gradle/backend.gradle')
