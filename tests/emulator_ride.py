@@ -25,6 +25,9 @@ TALK_BUTTON = "Talk to Sangi"
 SCENARIOS = (
     "youtube_playback",
     "youtube_stalled",
+    "youtube_compact",
+    "youtube_ad",
+    "youtube_readonly",
     "success",
     "youtube_to_uber",
     "ac_booking",
@@ -276,6 +279,36 @@ async def exercise(ws, case):
             {"toolCall": {"functionCalls": [{"id": ident, "name": name, "args": args}]}}
         )
         return await response()
+
+    if case == "youtube_readonly":
+        for screen, state in (("hidden_player_controls", "video_opened"), ("failed_player", "youtube_unverified")):
+            shell("am", "force-stop", FIX)  # Recreate the fixture for the next player screen.
+            shell("am", "start", "-W", "-n", FIX + "/.VideoFixture", "--es", "query", screen)
+            await user("What is playing on YouTube?")
+            result = await tool("youtube", {"action": "status"}, screen)
+            assert result.get("state") == state, result
+        return received
+
+    if case == "youtube_ad":
+        await user("Play a song")
+        selected = await tool("youtube", {"action": "play", "query": "evening music"}, "select-during-preroll")
+        assert selected.get("state") == "ad_before_video", selected
+        assert selected.get("title") == "evening music – first performance", selected
+        return received
+
+    if case == "youtube_compact":
+        await user("Play compact results on YouTube")
+        first = await tool("youtube", {"action": "play", "query": "compact results"}, "compact-play")
+        assert (first.get("state"), first.get("title")) == ("playing", "Morning - Raag"), first
+        for action, state, title in (("pause", "paused", "Morning - Raag"),
+                                     ("resume", "playing", "Morning - Raag"),
+                                     ("next", "playing", "Evening - Raag"),
+                                     ("previous", "playing", "Morning - Raag")):
+            await user(action)
+            result = await tool("youtube", {"action": action}, "compact-" + action)
+            assert (result.get("state"), result.get("title")) == (state, title), result
+        assert counts() == 0
+        return received
 
     if case in {"youtube_playback", "youtube_stalled"}:
         query = "শান্ত ভজন" if case == "youtube_playback" else "quiet fixture"

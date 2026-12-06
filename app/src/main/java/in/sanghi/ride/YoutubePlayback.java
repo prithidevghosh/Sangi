@@ -1,6 +1,9 @@
 package in.sanghi.ride;
 
+import android.accessibilityservice.GestureDescription;
 import android.app.SearchManager;
+import android.graphics.Path;
+import android.graphics.Rect;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
@@ -12,6 +15,7 @@ import android.view.accessibility.AccessibilityWindowInfo;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -103,6 +107,30 @@ final class YoutubePlayback {
         && PACKAGE.contentEquals(n.getPackageName()) && n.performAction(CLICK);
   }
 
+  static boolean reveal(AccessibilityNodeInfo overlay) {
+    if (overlay == null) return false;
+    if (overlay.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+        && click(overlay)) return true;
+    // YouTube marks the player overlay clickable but omits ACTION_CLICK on some releases.
+    // A single touch can expose the player controls; only target this exact visible node.
+    var active = root();
+    var service = RideAccess.current;
+    if (service == null || active == null || !id(overlay).equals("player_overlays")
+        || overlay.getWindowId() != active.getWindowId() || !overlay.refresh()
+        || !overlay.isVisibleToUser() || !PACKAGE.contentEquals(overlay.getPackageName())
+        || !View.within(overlay, "watch_player")) return false;
+    Rect area = new Rect(), window = new Rect();
+    overlay.getBoundsInScreen(area);
+    active.getBoundsInScreen(window);
+    if (!area.intersect(window) || area.isEmpty()) return false;
+    Path tap = new Path();
+    // The center contains Play/Pause itself when the controls are fading in.
+    // Reveal from the upper-left quarter, clear of the transport controls.
+    tap.moveTo(area.left + area.width() * .30f, area.top + area.height() * .30f);
+    return service.dispatchGesture(new GestureDescription.Builder()
+        .addStroke(new GestureDescription.StrokeDescription(tap, 0, 50)).build(), null, null);
+  }
+
   static String id(AccessibilityNodeInfo n) {
     String name = RideAccess.str(n.getViewIdResourceName());
     int slash = name.indexOf('/');
@@ -122,21 +150,32 @@ final class YoutubePlayback {
       nodes.add(node);
       for (int i = 0; i < node.getChildCount(); i++) visit(node.getChild(i), depth + 1);
     }
+    static boolean within(AccessibilityNodeInfo node, String resource) {
+      for (int depth = 0; node != null && depth < 7; depth++, node = node.getParent())
+        if (id(node).matches(resource)) return true;
+      return false;
+    }
     boolean showsQuery(String query) {
       for (var n : nodes) {
         String text = normalized(label(n));
-        if ((id(n).contains("search") || n.isEditable() || id(n).equals("toolbar_title"))
+        if ((id(n).contains("search") || n.isEditable() || within(n, "toolbar|toolbar_container|toolbar_title|search_bar"))
             && text.equals(normalized(query))) return true;
       }
       return false;
     }
     boolean hasAd(AccessibilityNodeInfo row, int depth) {
       if (row == null || depth > 5 || !row.isVisibleToUser()) return false;
-      if (id(row).matches("ad_badge|ad_attribution|promoted_badge")
+      if (id(row).matches("(?:heading_|subheading_)?ad_badge(?:_label|_container)?|ad_attribution|promoted_badge")
           || label(row).matches("(?iu)^(ad|sponsored|promoted|विज्ञापन|प्रायोजित)(?:$|[ ·,:].*)")) return true;
       for (int i = 0; i < row.getChildCount(); i++) if (hasAd(row.getChild(i), depth + 1)) return true;
       return false;
     }
+    // YouTube exposes some result cards as one TalkBack label, with no title child.
+    // Split only at recognizable video metadata so a hyphen in the title is kept.
+    static final Pattern VIDEO_DESCRIPTION = Pattern.compile(
+        "(?isu)^(.{1,300}?)(?:\\s+[-–·]\\s+|,\\s+|\\n+)"
+        + "(?:go to channel\\b|\\d[\\d.,]*[kmb]?\\s+(?:minutes?|seconds?|hours?|views?)\\b|"
+        + "\\d{1,3}:\\d{2}(?=\\s|$)|play video\\b).*");
     LinkedHashMap<String, AccessibilityNodeInfo> results() {
       var rows = new LinkedHashMap<String, AccessibilityNodeInfo>();
       for (var node : nodes) {
@@ -144,21 +183,22 @@ final class YoutubePlayback {
         String text = label(node);
         String title = "";
         boolean metadata = false;
-        if (id(node).matches("video_title|video_name|title")) title = text;
+        if (id(node).matches("video_title|video_title_text|video_name|title")) title = text;
         else {
-          var match = java.util.regex.Pattern.compile("(?iu)^(.{1,300}?)\\s+[-·]\\s+.*(?:go to channel|"
-              + "\\d+ (?:minutes?|seconds?|hours?)|\\d+ views).*").matcher(text);
-          if (match.matches()) { title = match.group(1); metadata = true; }
+          var match = VIDEO_DESCRIPTION.matcher(text);
+          if (match.matches() && !text.matches("(?iu)^\\d+ (?:hours?|minutes?|seconds?)(?:,.*)?$")) {
+            title = match.group(1).trim(); metadata = true;
+          }
         }
         if (title.isBlank() || title.length() > 300) continue;
         var row = node;
         for (int i = 0; row != null && i < 5; i++, row = row.getParent()) {
           if (!row.isClickable() || !row.isEnabled()) continue;
           // A generic title can also be a channel, playlist, store or navigation item.
-          boolean video = metadata || id(node).equals("video_title") || id(node).equals("video_name")
+          boolean video = metadata || id(node).matches("video_title|video_title_text|video_name")
               || id(row).matches("video_result|video_item|video_renderer")
               || label(row).matches("(?isu).*(go to channel|\\d+ (minutes?|seconds?|hours?)|\\d+ views).*");
-          if (video && !hasAd(row, 0)) rows.putIfAbsent(title, row);
+          if (video && !rows.containsValue(row) && !hasAd(row, 0)) rows.putIfAbsent(title, row);
           break;
         }
       }
@@ -166,14 +206,38 @@ final class YoutubePlayback {
     }
     String playerTitle() {
       for (var n : nodes) {
-        if (id(n).matches("player_video_title|player_title|watch_title|miniplayer_title|current_video_title")) {
+        if (id(n).matches("player_video_title|player_video_title_view|player_title|watch_title|miniplayer_title|current_video_title")) {
           String title = label(n);
           if (!title.isBlank() && title.length() <= 300) return title;
         }
-        if (id(n).matches("video_title|title")) {
+        // The current YouTube watch page uses a virtual title under its details button.
+        // Restrict this to the header with a channel handle in the same group. A title
+        // from the recommended-video list must never become the current player title.
+        if (id(n).equals("watch_list") && within(n, "video_metadata_layout") && n.getChildCount() > 0) {
+          var header = n.getChild(0);
+          if (header != null && "android.widget.Button".contentEquals(header.getClassName()) && header.getChildCount() > 1) {
+            var titleNode = header.getChild(0);
+            boolean channel = false;
+            for (int i = 1; i < header.getChildCount(); i++) {
+              var sibling = header.getChild(i);
+              if (sibling == null || !sibling.isClickable() || sibling.getChildCount() != 1) continue;
+              var handle = sibling.getChild(0);
+              if (handle != null && label(handle).trim().startsWith("@")) channel = true;
+            }
+            if (channel && titleNode != null && titleNode.isVisibleToUser()) {
+              String title = label(titleNode);
+              if (!title.isBlank() && title.length() <= 300) return title;
+            }
+          }
+        }
+        if (id(n).matches("video_title|video_title_text|title")) {
+          if (within(n, "channel_navigation_container") && within(n, "watch_list")) {
+            String title = label(n);
+            if (!title.isBlank() && title.length() <= 300) return title;
+          }
           var parent = n.getParent();
           for (int d = 0; parent != null && d < 6; parent = parent.getParent(), d++) {
-            if (id(parent).matches("watch_metadata.*|player_overlays|player_overlay|video_title_container|"
+            if (id(parent).matches("watch_metadata.*|player_overlays|player_overlay|(?:elements_)?video_title_container|"
                 + "miniplayer.*|slim_video_information_renderer.*")) {
               String title = label(n);
               if (!title.isBlank() && title.length() <= 300) return title;
@@ -199,19 +263,32 @@ final class YoutubePlayback {
     }
     AccessibilityNodeInfo overlay() {
       for (var n : nodes)
-        if (n.isClickable() && (id(n).matches("player_touch_area|watch_player|accessibility_touch_capture")
+        if (n.isClickable() && (id(n).matches("player_overlays|player_overlay_tap_listener|player_touch_area|watch_player|accessibility_touch_capture")
             || label(n).equalsIgnoreCase("Player"))) return n;
       return null;
+    }
+    boolean playbackFailed() {
+      for (var n : nodes) if (id(n).equals("player_error_view") && !label(n).isBlank()) return true;
+      return false;
     }
     boolean advertising() {
       for (var n : nodes) if (id(n).matches("ad_progress_text|ad_countdown|skip_ad_button|ad_badge_text")
           || label(n).matches("(?iu)(?:skip ad(?:s)?|ad [0-9]+ of [0-9]+|विज्ञापन छोड़ें)")) return true;
       return false;
     }
+    static final Pattern SPOKEN_TIME = Pattern.compile(
+        "(?i)^(?:(\\d+) hours?\\s*)?(?:(\\d+) minutes?\\s*)?(?:(\\d+) seconds?)? of .+$");
+    AccessibilityNodeInfo skipPlayerAd() {
+      for (var n : nodes) {
+        if (id(n).equals("skip_ad_button") && n.isEnabled() && n.isClickable()
+            && within(n, "watch_player|player_overlays")) return n;
+      }
+      return null;
+    }
     Position position() {
       for (var n : nodes) {
         String resource = id(n);
-        if (resource.matches("player_current_time|current_time|time_elapsed|elapsed_time")) {
+        if (resource.matches("player_current_time|time_bar_current_time|current_time|time_elapsed|elapsed_time")) {
           String t = label(n);
           if (t.matches("(?:[0-9]{1,3}:)?[0-9]{1,3}:[0-9]{2}")) {
             long sec = 0;
@@ -220,7 +297,17 @@ final class YoutubePlayback {
           }
         }
         String description = RideAccess.str(n.getContentDescription());
-        var elapsed = java.util.regex.Pattern.compile("^(\\d{1,3}:\\d{2}(?::\\d{2})?) (?:of|/) \\d.*$").matcher(description);
+        if ("android.widget.SeekBar".contentEquals(n.getClassName())
+            && within(n, "watch_while_time_bar_view|floaty_bar_time_bar_view")) {
+          var spoken = SPOKEN_TIME.matcher(description);
+          if (spoken.matches() && (spoken.group(1) != null || spoken.group(2) != null || spoken.group(3) != null)) {
+            long seconds = 0;
+            for (int i = 1; i <= 3; i++) seconds = seconds * 60
+                + (spoken.group(i) == null ? 0 : Long.parseLong(spoken.group(i)));
+            return new Position("seconds", seconds);
+          }
+        }
+        var elapsed = java.util.regex.Pattern.compile("^(\\d{1,3}:\\d{2}(?::\\d{2})?) (?:elapsed of|of|/) \\d.*$").matcher(description);
         if (n.getRangeInfo() != null && elapsed.matches()) {
           long sec = 0;
           for (String field : elapsed.group(1).split(":")) sec = sec * 60 + Long.parseLong(field);
@@ -241,9 +328,10 @@ final class YoutubePlayback {
     final int token;
     final String action, query;
     final RideFlow.Reply reply;
-    final long deadline = SystemClock.elapsedRealtime() + 13500;
-    String chosen = "", before = "", observedTitle = "";
-    boolean operated, revealed;
+    final long started = SystemClock.elapsedRealtime();
+    final long deadline = started + 13500;
+    String chosen = "", before = "", observedTitle = "", waitingFor = "youtube_window";
+    boolean operated, revealed, resumedSelection, continuePlayback, skippedAd;
     Position lastPosition;
     Request(int token, String action, String query, RideFlow.Reply reply) {
       this.token = token; this.action = action; this.query = query; this.reply = reply;
@@ -261,7 +349,8 @@ final class YoutubePlayback {
           boolean openResult = action.equals("status") || (action.equals("play") || action.equals("choose")) && operated
               || (action.equals("next") || action.equals("previous")) && operated && !title.equals(before);
           if (verifiedTitle && openResult) reply.send(RideFlow.json("ok", true, "state", "video_opened", "title", title));
-          else reply.send(failure("unverified"));
+          else reply.send(RideFlow.json("ok", false, "state", "youtube_unverified",
+              "reason", "unverified", "waitingFor", waitingFor));
           return;
         }
         main.postDelayed(this, 260);
@@ -271,7 +360,9 @@ final class YoutubePlayback {
     }
     boolean step(View view) {
       if (action.equals("search") || (action.equals("play") || action.equals("choose")) && !operated) {
+        waitingFor = "matching_search";
         if (!view.showsQuery(query)) return false;
+        waitingFor = "video_results";
         var rows = view.results();
         if (rows.isEmpty()) return false;
         if (action.equals("search")) {
@@ -291,21 +382,42 @@ final class YoutubePlayback {
         operated = true;
         return false;
       }
+      waitingFor = "video_player";
+      if (view.playbackFailed()) {
+        reply.send(failure("player_error"));
+        return true;
+      }
+      if (view.advertising()) {
+        waitingFor = "player_ad";
+        if (operated && !chosen.isEmpty() && (action.equals("play") || action.equals("choose"))) {
+          if (!skippedAd) skippedAd = click(view.skipPlayerAd());
+          if (SystemClock.elapsedRealtime() >= deadline) return receipt("ad_before_video", chosen);
+          return false;
+        }
+        reply.send(failure("ad_playing"));
+        return true;
+      }
       String title = view.playerTitle();
-      if (title.isEmpty() || view.advertising()) return false;
+      if (title.isEmpty()) {
+        if (!revealed && !action.equals("status")) revealed = reveal(view.overlay());
+        return false;
+      }
       if (!chosen.isEmpty() && !normalized(chosen).equals(normalized(title))) return false;
       if (!title.equals(observedTitle)) { lastPosition = null; observedTitle = title; }
-      boolean paused = view.control("resume") != null;
+      var play = view.control("resume");
+      boolean paused = play != null;
+      waitingFor = "player_control";
       boolean pauseVisible = view.control("pause") != null;
       if (!operated && !action.equals("status")) {
         if (action.equals("pause") && paused) return receipt("paused", title);
         if (!(action.equals("resume") && pauseVisible)) {
           var button = view.control(action);
           if (button == null) {
-            if (!revealed) revealed = click(view.overlay());
+            if (!revealed) revealed = reveal(view.overlay());
             return false;
           }
           before = title;
+          continuePlayback = pauseVisible && (action.equals("next") || action.equals("previous"));
           if (!click(button)) { reply.send(failure("control_unavailable")); return true; }
         }
         operated = true;
@@ -313,11 +425,20 @@ final class YoutubePlayback {
       }
       if ((action.equals("next") || action.equals("previous")) && before.equals(title)) return false;
       if (paused && (action.equals("pause") || action.equals("status"))) return receipt("paused", title);
-      if (!revealed && !paused && !pauseVisible) revealed = click(view.overlay());
+      if (paused && !resumedSelection && (action.equals("play") || action.equals("choose") || continuePlayback)) {
+        // Some devices open a selected result paused. Start the observed selection once.
+        resumedSelection = click(play);
+        return false;
+      }
+      waitingFor = "playback_progress";
+      if (!action.equals("status") && !revealed && !paused && !pauseVisible) revealed = reveal(view.overlay());
       var position = view.position();
-      if (pauseVisible && position != null && lastPosition != null && position.source().equals(lastPosition.source())
+      if (!paused && position != null && lastPosition != null && position.source().equals(lastPosition.source())
           && position.value() > lastPosition.value() && !action.equals("pause")) return receipt("playing", title);
       lastPosition = position;
+      // Status is read-only. A hidden control and stationary clock can also mean buffering.
+      if (action.equals("status") && SystemClock.elapsedRealtime() - started > 2300)
+        return receipt("video_opened", title);
       return false;
     }
     boolean receipt(String state, String title) {
