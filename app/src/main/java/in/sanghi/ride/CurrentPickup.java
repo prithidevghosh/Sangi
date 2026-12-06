@@ -66,7 +66,22 @@ public final class CurrentPickup extends Activity implements LocationListener {
 
   private Request request;
   private LocationManager locations;
-  private boolean resolving;
+  private boolean resolving, allowEstimate;
+  private Location candidate;
+  private boolean candidateWasLive;
+  private final Runnable useEstimate = () -> {
+    allowEstimate = true;
+    if (candidate != null) consider(candidate, candidateWasLive);
+  };
+
+  private void trace(String phase, Location fix, long ageMs) {
+    var voice = Voice.active;
+    if (voice == null || voice.live == null) return;
+    var data = RideFlow.json("phase", phase);
+    if (fix != null) data = RideFlow.json("phase", phase, "source", fix.getProvider(),
+        "accuracyMetres", Math.round(fix.getAccuracy()), "ageMs", ageMs);
+    voice.live.trace.event("pickup_location", data);
+  }
 
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
@@ -95,40 +110,86 @@ public final class CurrentPickup extends Activity implements LocationListener {
 
   private void findFix() {
     request.main.removeCallbacks(request.timeout);
-    request.main.postDelayed(request.timeout, 16000);
+    request.main.postDelayed(request.timeout, 10000);
+    request.main.postDelayed(useEstimate, 2000);
     boolean listening = false;
-    for (String provider : List.of(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+    var providers = new java.util.ArrayList<String>();
+    if (Build.VERSION.SDK_INT >= 31) providers.add(LocationManager.FUSED_PROVIDER);
+    providers.add(LocationManager.GPS_PROVIDER);
+    providers.add(LocationManager.NETWORK_PROVIDER);
+    for (String provider : providers) {
       try {
         if (!locations.isProviderEnabled(provider)) continue;
         locations.requestLocationUpdates(provider, 0, 0, this);
         listening = true;
-        var last = locations.getLastKnownLocation(provider);
-        if (usable(last, false)) { onLocationChanged(last); return; }
+        consider(locations.getLastKnownLocation(provider), false);
+        if (resolving) return;
       } catch (IllegalArgumentException | SecurityException ignored) { }
     }
     if (!listening) request.complete("", NO_FIX);
   }
 
-  private static boolean usable(Location fix, boolean liveUpdate) {
-    if (fix == null || !fix.hasAccuracy() || !(fix.getAccuracy() > 0 && fix.getAccuracy() <= 65)) return false;
-    long age = SystemClock.elapsedRealtimeNanos() - fix.getElapsedRealtimeNanos();
-    if (age >= 0) return age <= 15000000000L;
-    // Some GPS HALs put a wall-clock timestamp in the elapsed-time field.
-    // Only accept such a fix from an active listener and independently check its age.
-    long wallAge = System.currentTimeMillis() - fix.getTime();
-    return liveUpdate && wallAge >= -1000 && wallAge <= 15000;
+  static long fixAgeMs(long elapsedNs, long fixNs, long wallAgeMs, boolean live) {
+    if (fixNs > 0 && fixNs <= elapsedNs) return (elapsedNs - fixNs) / 1_000_000L;
+    // Some devices put a wall-clock timestamp in the elapsed-time field.
+    return live && wallAgeMs >= -1000 ? Math.max(0, wallAgeMs) : Long.MAX_VALUE;
   }
 
-  @Override public void onLocationChanged(Location fix) {
-    if (resolving || pending != request || !usable(fix, true)) return;
+  static boolean acceptable(long ageMs, float accuracy, float speed, boolean estimate) {
+    if (ageMs < 0 || ageMs > (estimate ? 60000 : 15000) || !(accuracy > 0)) return false;
+    // An older estimate is useful as a nearby suggestion only while it is still local.
+    double uncertainty = accuracy + ageMs / 1000d * Math.max(0, speed);
+    return uncertainty <= (estimate ? 150 : 65);
+  }
+
+  private long age(Location fix, boolean live) {
+    return fixAgeMs(SystemClock.elapsedRealtimeNanos(), fix.getElapsedRealtimeNanos(),
+        System.currentTimeMillis() - fix.getTime(), live);
+  }
+
+  private void consider(Location fix, boolean live) {
+    if (fix == null || resolving || pending != request || !fix.hasAccuracy()) return;
+    long ageMs = age(fix, live);
+    float speed = fix.hasSpeed() ? fix.getSpeed() : 0;
+    trace(live ? "update" : "cached", fix, ageMs);
+    if (!acceptable(ageMs, fix.getAccuracy(), speed, true)) return;
+    boolean precise = acceptable(ageMs, fix.getAccuracy(), speed, false);
+    if (!precise && !allowEstimate) {
+      if (candidate == null || !acceptable(age(candidate, candidateWasLive), candidate.getAccuracy(),
+          candidate.hasSpeed() ? candidate.getSpeed() : 0, true) || fix.getAccuracy() <= candidate.getAccuracy()) {
+        candidate = fix;
+        candidateWasLive = live;
+      }
+      return;
+    }
     resolving = true;
     stopUpdates();
+    trace(precise ? "precise_fix" : "nearby_estimate", fix, ageMs);
     final var job = request;
+    job.main.removeCallbacks(job.timeout);
+    // Uber can look up a pin when the system geocoder is absent, slow or offline.
+    String pin = String.format(Locale.ROOT, "%.5f, %.5f", fix.getLatitude(), fix.getLongitude());
+    Runnable usePin = () -> {
+      if (pending != job) return;
+      trace("search_pin_in_uber", null, 0);
+      job.complete(pin, "");
+    };
+    job.main.postDelayed(usePin, 3000);
     new Thread(() -> {
       String street = nearbyStreet(fix);
-      job.main.post(() -> job.complete(street, "I found your location, but could not identify a nearby street. What pickup landmark should I use?"));
+      job.main.post(() -> {
+        job.main.removeCallbacks(usePin);
+        if (pending != job) return;
+        if (street.isEmpty()) usePin.run();
+        else {
+          trace("search_street_in_uber", null, 0);
+          job.complete(street, "");
+        }
+      });
     }, "pickup-geocoder").start();
   }
+
+  @Override public void onLocationChanged(Location fix) { consider(fix, true); }
 
   private String nearbyStreet(Location fix) {
     try {
@@ -150,6 +211,7 @@ public final class CurrentPickup extends Activity implements LocationListener {
   }
 
   private void stopUpdates() {
+    if (request != null) request.main.removeCallbacks(useEstimate);
     if (locations != null) locations.removeUpdates(this);
   }
   @Override public void onProviderEnabled(String p) { }

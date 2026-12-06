@@ -284,9 +284,10 @@ final class RideFlow {
       finishError(cb, "Install Uber and sign in before requesting a ride.");
       return;
     }
-    if (action.equals("search") && screen() == null)
-      ctx.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-    message("Looking in Uber for “" + address + "”…");
+    if ((action.equals("search") || forPickup) && screen() == null)
+      RideAccess.current.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    message(forPickup && isCoordinateQuery(address) ? "Looking up your pickup pin in Uber…"
+        : "Looking in Uber for “" + address + "”…");
     final boolean[] leftPin = {false}, opened = {false}, typed = {false}, leftFare = {false}, retried = {false};
     final int[] plannerTaps = {0};
     final long[] lastPlannerTap = {0};
@@ -427,8 +428,20 @@ final class RideFlow {
     return words.containsAll(Arrays.asList(RideAccess.norm(query).split(" +")));
   }
 
+  static boolean isCoordinateQuery(String text) {
+    return text.matches("-?[0-9]{1,2}\\.[0-9]{5}, -?[0-9]{1,3}\\.[0-9]{5}");
+  }
+
   List<RideAccess.Row> addressRows(RideAccess.Screen screen, boolean forPickup) {
     var rows = screen.options(query, forPickup);
+    if (forPickup && isCoordinateQuery(query)) {
+      // Offer a named pickup only. Never read coordinates back or accept an echoed search string.
+      var named = new ArrayList<RideAccess.Row>();
+      for (var row : rows) {
+        if (!row.label.matches("(?s).*[+-]?[0-9]{1,2}\\.[0-9]+\\s*,\\s*[+-]?[0-9]{1,3}\\.[0-9]+.*")) named.add(row);
+      }
+      return named;
+    }
     if (forPickup || previousDrop.isEmpty()) return rows;
     var fresh = new ArrayList<RideAccess.Row>();
     for (var row : rows) {
