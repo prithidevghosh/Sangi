@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { requireNativeModule } from 'expo-modules-core';
+import SettingsScreen from './SettingsScreen';
 
 const Ride = requireNativeModule('SanghiRide');
 const ink = '#1e3251';
@@ -63,6 +64,8 @@ function VoiceDial({active, disabled, label, onPress, detail}) {
 
 export default function App() {
   const {width, height} = useWindowDimensions();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const returnHome = React.useCallback(() => setSettingsOpen(false), []);
   const [ride, setRide] = useState(null);
   const [invite, setInvite] = useState('');
   const [busy, setBusy] = useState(false);
@@ -124,6 +127,7 @@ export default function App() {
     detail = ride.caption?.startsWith('Listening') ? 'Listening. Go ahead.' : ride.caption;
   }
   const artSize = Math.min(width - 48, height * (activation ? .29 : .36), 340);
+  if (settingsOpen) return <SafeAreaProvider><SettingsScreen ride={ride} api={Ride} onBack={returnHome} /></SafeAreaProvider>;
   return (
     <SafeAreaProvider><SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
       <StatusBar barStyle="dark-content" backgroundColor={apricot} />
@@ -131,7 +135,7 @@ export default function App() {
         <View style={styles.bar}>
           <Text accessibilityRole="header" style={styles.wordmark}>Sangi</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="Settings"
-            onPress={() => Ride.openControls(false)}
+            onPress={() => setSettingsOpen(true)}
             style={({pressed}) => [styles.settings, pressed && styles.settingsPressed]}>
             <View style={styles.sliders} importantForAccessibility="no-hide-descendants">
               {[2, 9].map(left => <View key={left} style={styles.slider}>

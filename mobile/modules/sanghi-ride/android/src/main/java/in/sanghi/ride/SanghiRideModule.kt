@@ -42,6 +42,7 @@ class SanghiRideModule : Module() {
             val voice = Voice.active
             mapOf(
                 "accessEnabled" to (RideAccess.current != null),
+                "micAllowed" to (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED),
                 "needsInvite" to (BuildConfig.DEVICE_CREDENTIAL.isEmpty() && !context.getSharedPreferences("pilot", 0).getBoolean(BuildConfig.API_ORIGIN, false)),
                 "listening" to (voice != null),
                 "caption" to (voice?.caption ?: ""),
@@ -57,6 +58,28 @@ class SanghiRideModule : Module() {
                 if (accessibility) Home.OPEN_ACCESS else Home.OPEN_SETTINGS
             ))
         }.runOnQueue(Queues.MAIN)
+
+        AsyncFunction("bookingCheckpoint") {
+            check(Voice.active == null) { "End the conversation before checking a booking." }
+            val remote = Backend.request("GET", "/v1/ride", null)
+            val operation = if (remote.isNull("pending_operation")) "" else remote.getString("pending_operation")
+            val local = context.getSharedPreferences("ride", 0).getBoolean("pending", false)
+            mapOf("operation" to operation, "pending" to (local || operation.isNotEmpty()))
+        }
+
+        AsyncFunction("clearBookingCheckpoint") { operation: String ->
+            check(Voice.active == null) { "End the conversation before clearing a booking." }
+            val remote = Backend.request("GET", "/v1/ride", null)
+            val current = if (remote.isNull("pending_operation")) "" else remote.getString("pending_operation")
+            check(current == operation) { "The booking changed. Please check again." }
+            if (operation.isNotEmpty()) {
+                Backend.request("POST", "/v1/ride/reconcile",
+                    org.json.JSONObject().put("checked_uber", true).put("operation", operation))
+            }
+            check(context.getSharedPreferences("ride", 0).edit()
+                .remove("pending").putString("message", "Ready for a new ride.").commit())
+            true
+        }
 
         AsyncFunction("startVoice") {
             val activity = appContext.currentActivity ?: throw Exceptions.MissingActivity()
