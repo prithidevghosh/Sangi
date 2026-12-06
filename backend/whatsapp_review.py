@@ -74,7 +74,15 @@ async def review(check, model, access_token):
             return fallback
     except (GoogleAuthError, httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, OSError):
         return fallback
-    if RULES[local]["level"] == "high_risk" or (local != "unclear" and signal in {"ordinary", "unclear"}):
+    # Avoid false reassurance for a financial or account request the model labelled "ordinary".
+    if signal == "ordinary" and re.search(
+        r"\b(pay|transfer|refund|invoice|kyc|verify|verification|urgent|password|pin|otp|deposit|"
+        r"loan|credit|account|bank|gift cards?|investment|crypto|police|fee)\b|"
+        r"भुगतान|खाता|पैस|बैंक|টাকা|ব্যাংক|\[(?:link|address)\]", check.text, re.I
+    ):
+        signal = "unclear"
+    severity = {"high_risk": 4, "caution": 3, "inconclusive": 2, "possible_promotion": 1, "low_indicators": 0}
+    if local != "unclear" and severity[RULES[local]["level"]] >= severity[RULES[signal]["level"]]:
         return fallback
     return verdict(signal, "gemini")
 
