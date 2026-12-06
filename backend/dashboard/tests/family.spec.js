@@ -32,6 +32,21 @@ test("phone onboarding, single-use pairing, private daily journal and disconnect
         exact: true,
       })
       .click();
+    if (!direct && !returning) {
+      await expect(tab).toHaveURL(/#sign-up$/);
+      await expect(tab.getByLabel("Mobile number")).toHaveValue(phone.slice(3));
+      const inbox = await (
+        await request.get(
+          "http://127.0.0.1:19199/emulator/v1/projects/demo-sangi/verificationCodes",
+        )
+      ).json();
+      expect(
+        inbox.verificationCodes.filter((row) => row.phoneNumber === phone),
+      ).toHaveLength(0);
+      await tab.getByLabel("Your name").fill(name);
+      await tab.getByLabel("Your family role").fill("Caregiver");
+      await tab.getByRole("button", { name: "Sign up", exact: true }).click();
+    }
     await expect(tab.locator("[name=otp]")).toBeVisible();
     const messages = await (
       await request.get(
@@ -43,11 +58,6 @@ test("phone onboarding, single-use pairing, private daily journal and disconnect
     ).code;
     await tab.locator("[name=otp]").fill(otp);
     await tab.getByRole("button", { name: "Verify and continue" }).click();
-    if (!direct && !returning) {
-      await tab.getByLabel("Your name").fill(name);
-      await tab.getByLabel("Your family role").fill("Caregiver");
-      await tab.getByRole("button", { name: "Sign up", exact: true }).click();
-    }
     await expect(
       tab.getByRole("heading", { name: "The family journal" }),
     ).toBeVisible();

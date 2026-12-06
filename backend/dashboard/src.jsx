@@ -127,6 +127,7 @@ function App() {
     [loaded, setLoaded] = useState(false);
   const sdk = useRef(null);
   const registration = useRef(null);
+  const [mobileNumber, setMobileNumber] = useState("");
   const [signup, setSignup] = useState(location.hash === "#sign-up");
   useEffect(() => {
     const onRoute = () => {
@@ -207,6 +208,7 @@ function App() {
     history.replaceState(null, "", location.pathname + location.search);
     setSignup(false);
     registration.current = null;
+    setMobileNumber("");
   };
   const add = () => open("add");
   const submit = (fn) => async (e) => {
@@ -324,6 +326,15 @@ function App() {
                       values.phone.replace(/[\s()-]/g, "").replace(/^\+91/, "");
                     if (!/^\+91[0-9]{10}$/.test(phone))
                       throw Error("Enter a 10-digit mobile number.");
+                    if (!signup) {
+                      const routeAtSubmit = location.hash;
+                      const next = await sdk.current.signInRoute(phone);
+                      if (location.hash !== routeAtSubmit) return;
+                      if (next === "sign-up") {
+                        location.hash = "sign-up";
+                        return;
+                      }
+                    }
                     registration.current = signup
                       ? {
                           name: values.name.trim(),
@@ -385,6 +396,11 @@ function App() {
                           key="phone"
                           type="tel"
                           name="phone"
+                          value={mobileNumber}
+                          onChange={(event) =>
+                            setMobileNumber(event.target.value)
+                          }
+                          readOnly={busy}
                           autoComplete="tel-national"
                           placeholder="Enter mobile number"
                           required
