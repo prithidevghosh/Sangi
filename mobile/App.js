@@ -68,7 +68,7 @@ export default function App() {
       <StatusBar barStyle="dark-content" backgroundColor={paper} />
       <ScrollView contentContainerStyle={styles.page}>
         <View style={styles.bar}>
-          <Text style={styles.wordmark}>Sanghi</Text>
+          <Text style={styles.wordmark}>Sangi</Text>
           <Pressable accessibilityRole="button" style={styles.settings} onPress={() => Ride.openControls(false)}>
             <Text style={styles.settingsText}>Settings</Text>
           </Pressable>
