@@ -118,7 +118,12 @@ as ASCII digits with a decimal point (no currency prefix). Never fill missing pa
 If the speaker says 165 rupees, return "165" even when the tool shows ₹165.42. If the speaker asks
 to book at a rounded price, mark supported false. Apart from review and final_pickup questions,
 set approval_prompt to none. Only a review question needs spoken_fare. Do not treat a quote,
-ticket or a yes as a receipt."""
+ticket or a yes as a receipt.
+If opening_phrase_only is true, approve only a complete audible fact from the current Uber
+screen: a matching place, vehicle with exact fare, confirmed driver detail, or the route from
+the quote. Listen through the end. Reject clipped/incomplete facts, extra words introducing a
+different fact, all action or approval requests, generic filler, and all claims that the ride
+was requested or booked. No opening phrase can request consent. All normal checks still apply."""
 
 
 async def inspect_speech(model, token, transcript, pcm, facts, *, client=None):
@@ -155,6 +160,8 @@ async def inspect_speech(model, token, transcript, pcm, facts, *, client=None):
             response = await client.post(url, headers=headers, content=payload)
         response.raise_for_status()
         answer = json.loads(response.json()["candidates"][0]["content"]["parts"][-1]["text"])
+        if facts.get("opening_phrase_only") and (answer["claim"] != "none" or answer["approval_prompt"] != "none"):
+            return False, "none"
         if answer["approval_prompt"] == "review" or (facts["dialogue_step"] == "review" and answer["spoken_fare"]):
             observed = facts["tool_result"].get("fare") or facts["last_phone_observation"].get("fare", "")
             amount = re.sub(r"^(?:₹|INR|Rs\.?)\s*", "", observed).replace(",", "")

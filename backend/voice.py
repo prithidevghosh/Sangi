@@ -15,6 +15,7 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 from .information import current_date, current_weather
 from .rides import Ride, error
+from .readback import first_phrase
 from .reply_mode import BEGIN_REPLY, QUESTIONS, SENSITIVE, generic_ride_language, is_greeting
 from .speech_guard import Evidence, inspect_speech
 from .youtube import YOUTUBE_DECLARATION, youtube
@@ -65,6 +66,9 @@ class VoiceSession:
         self.evidence = Evidence()
         self.inspect_speech = inspect_speech
         self.audio_buffer = bytearray()
+        self.prefix_review = None
+        self.prefix_size = self.played_prefix = 0
+        self.prefix_version = None
         self.output_words = ""
         self.delivery = self.repair_timer = None
         self.repairing = False
@@ -398,6 +402,10 @@ class VoiceSession:
             return
 
     def discard_output(self):
+        if self.prefix_review:
+            self.prefix_review.cancel()
+        self.prefix_review = self.prefix_version = None
+        self.prefix_size = self.played_prefix = 0
         self.audio_buffer.clear()
         self.output_words = ""
         if self.delivery and not self.delivery.done():
@@ -427,14 +435,57 @@ class VoiceSession:
         for start in range(0, len(pcm), 12000):
             await self.phone.send_json({"type": "audio", "data": base64.b64encode(pcm[start:start + 12000]).decode()})
 
-    async def deliver(self, pcm, words, ticket, version):
+    async def read_verified_prefix(self):
+        # Only the receive pump releases audio, in order. At turn completion
+        # the full audio and transcript are always checked before arming consent.
+        if self.played_prefix or self.safety_turn or self.repairing or self.local_question or self.request_spoken:
+            return
+        if self.prefix_review is not None:
+            if self.prefix_review.done() and self.prefix_version == (self.evidence.version, self.ride.ticket):
+                allowed, approval = self.prefix_review.result()
+                if allowed and approval == "none":
+                    await self.play(self.audio_buffer[:self.prefix_size])
+                    self.played_prefix = self.prefix_size
+                    await self.trace("reply_timing", path="verified_ride_phrase", elapsedMs=self.input_elapsed())
+            return
+        if self.evidence.observation.get("ok") is not True or self.evidence.result.get("ok") is not True:
+            return
+        if self.ride.state not in {"choose_pickup", "choose_destination", "choose_vehicle", "review", "final_pickup"} and self.evidence.status != "driver_assigned":
+            return
+        candidate = first_phrase(self.output_words, self.audio_buffer)
+        if not candidate:
+            return
+        words, self.prefix_size = candidate
+        self.prefix_version = (self.evidence.version, self.ride.ticket)
+        facts = {**self.evidence.snapshot(self.ride.state), "opening_phrase_only": True}
+        self.prefix_review = asyncio.create_task(self.check_audio(words, bytes(self.audio_buffer), facts, 6))
+
+    async def check_audio(self, words, pcm, facts, timeout):
+        try:
+            async with asyncio.timeout(timeout):
+                return await self.inspect_speech(self.model, self.token, words, pcm, facts)
+        except TimeoutError:
+            return False, "none"
+
+    async def deliver(self, pcm, words, ticket, version, played_prefix=0, pending_prefix=None):
         facts = self.evidence.snapshot(self.ride.state)
         started = time.monotonic()
+        full = asyncio.create_task(self.check_audio(words, pcm, facts, 12))
         try:
-            async with asyncio.timeout(12):
-                allowed, question = await self.inspect_speech(self.model, self.token, words, pcm, facts)
-        except TimeoutError:
-            allowed, question = False, "none"
+            if pending_prefix:
+                prefix, size = pending_prefix
+                finished, _ = await asyncio.wait((prefix, full), return_when=asyncio.FIRST_COMPLETED)
+                if (full not in finished and prefix.result() == (True, "none")
+                        and (version, ticket) == (self.evidence.version, self.ride.ticket)):
+                    await self.play(pcm[:size])
+                    played_prefix = size
+                    await self.trace("reply_timing", path="verified_ride_phrase", elapsedMs=self.input_elapsed())
+            allowed, question = await full
+        finally:
+            checks = [full] if not pending_prefix else [full, pending_prefix[0]]
+            for check in checks:
+                check.cancel()
+            await asyncio.gather(*checks, return_exceptions=True)
         await self.trace("reply_timing", path="verified", verifierMs=round((time.monotonic()-started)*1000),
                          elapsedMs=self.input_elapsed(), allowed=allowed)
         if version != self.evidence.version or ticket != self.ride.ticket:
@@ -459,7 +510,7 @@ class VoiceSession:
             # recordings cannot announce a charge, and never arm a confirmation.
             await self.fallback()
             return
-        await self.play(pcm)
+        await self.play(pcm[played_prefix:])
         await self.trace("transcript", speaker="sangi", text=words)
         self.repairing = False
         paid = self.ride.state in {"review", "final_pickup"}
@@ -546,14 +597,22 @@ class VoiceSession:
                     self.direct_audio = True
                 else:
                     self.audio_buffer.extend(base64.b64decode(blob["data"], validate=True))
+            if self.audio_buffer and not content.get("turnComplete"):
+                await self.read_verified_prefix()
             if calls or content.get("turnComplete"):
                 await self.trace_rider_turn(self.safety_turn or any(fc.get("name") in SAFETY_TOOLS for fc in calls))
             if content.get("turnComplete") and self.audio_buffer:
                 self.cancel_repair_timer()
                 pcm, words = bytes(self.audio_buffer), self.output_words
+                played_prefix = self.played_prefix
+                pending_prefix = None
+                if (self.prefix_review and not played_prefix and self.prefix_size < len(pcm)
+                        and self.prefix_version == (self.evidence.version, self.ride.ticket)):
+                    pending_prefix = self.prefix_review, self.prefix_size
+                    self.prefix_review = None
                 self.discard_output()
                 self.delivery = asyncio.create_task(self.deliver(
-                    pcm, words, self.ride.ticket, self.evidence.version))
+                    pcm, words, self.ride.ticket, self.evidence.version, played_prefix, pending_prefix))
             elif content.get("turnComplete"):
                 if self.direct_audio:
                     await self.trace("transcript", speaker="sangi", text=self.output_words)
@@ -688,6 +747,8 @@ class VoiceSession:
                     pumps.append(self.repair_timer)
                 if self.delivery:
                     pumps.append(self.delivery)
+                if self.prefix_review:
+                    pumps.append(self.prefix_review)
                 if self.fare_speech:
                     pumps.append(self.fare_speech)
                 if self.worker:
