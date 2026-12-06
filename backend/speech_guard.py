@@ -212,6 +212,7 @@ async def inspect_speech(model, token, transcript, pcm, facts, *, client=None):
                       "properties": {"spoken_fare": {"type": "STRING"}, "supported": {"type": "BOOLEAN"},
                                      "claim": {"type": "STRING", "enum": sorted(set.union(*CLAIMS.values()) | {"identifier"})},
                                      "approval_prompt": {"type": "STRING", "enum": ["none", "review", "final_pickup"]}}}
+    expected_plate = None
     instruction = SYSTEM
     if facts.get("opening_phrase_only"):
         instruction = PREFIX_SYSTEM
@@ -231,10 +232,22 @@ async def inspect_speech(model, token, transcript, pcm, facts, *, client=None):
           and facts["last_phone_observation"].get("state") == facts["booking_status"]):
         instruction = STATUS_SYSTEM
         facts = {k: facts[k] for k in ("booking_status", "observed_driver_details", "dialogue_step")}
+        expected_plate = facts["observed_driver_details"].get("plate")
+        if expected_plate:
+            # Extract from what was heard without showing the reviewer the answer.
+            facts["observed_driver_details"] = {k: v for k, v in facts["observed_driver_details"].items() if k != "plate"}
+            verdict_schema["required"].append("spoken_plate")
+            verdict_schema["properties"]["spoken_plate"] = {"type": "STRING"}
     body = {"systemInstruction": {"parts": [{"text": instruction}]}, "contents": [{"role": "user", "parts": [
         {"text": json.dumps({"facts": facts, "proposed_transcript": transcript}, ensure_ascii=False)},
         {"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(buf.getvalue()).decode()}}]}],
         "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "responseSchema": verdict_schema}}
+    if expected_plate:
+        body["systemInstruction"]["parts"][0]["text"] += (
+            " The screen plate is withheld for independent transcription. In spoken_plate transcribe the "
+            "registration ACTUALLY heard as contiguous ASCII letters and digits, preserving leading zeros. "
+            "If none was spoken return an empty string. If partial or unintelligible return '?'. "
+            "Judge other facts normally; the service independently checks this plate.")
     if instruction in {STATUS_SYSTEM, REVIEW_SYSTEM}:
         body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
     if facts.get("audio_opening"):
@@ -256,6 +269,11 @@ async def inspect_speech(model, token, transcript, pcm, facts, *, client=None):
             return (answer == "factual" or answer in {"requested", "assigned"} and answer in CLAIMS[facts["booking_status"]]), "none"
         if facts.get("opening_phrase_only") and (answer["claim"] != "none" or answer["approval_prompt"] != "none"):
             return False, "none"
+        if expected_plate:
+            spoken = answer["spoken_plate"]
+            expected = re.sub(r"[\s-]", "", expected_plate.upper())
+            if spoken and (not re.fullmatch(r"[A-Za-z0-9]+", spoken) or spoken.upper() != expected):
+                return False, "none"
         if instruction == STATUS_SYSTEM and answer["approval_prompt"] != "none":
             return False, "none"
         if answer["approval_prompt"] == "review" or (facts["dialogue_step"] == "review" and answer["spoken_fare"]):

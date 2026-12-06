@@ -392,6 +392,8 @@ class VoiceSession:
                     assigned = True
                     announced.update(changed)
                     update = {"state": state, **changed}
+                    if changed.get("plate"):
+                        update["plate_characters"] = list("".join(changed["plate"].split()))
                 self.evidence.tool_result("ride_status", status)
                 self.receipt_spoken = False
                 await self.trace("ride_update", state=state, fields=list(update))
@@ -417,6 +419,8 @@ class VoiceSession:
             result = {**result, "response_language": self.ride_language,
                       "language_instruction": "Speak this result in response_language, including errors. "
                       "English app text is data. Say only what the person needs, directly."}
+        if result.get("state") == "driver_assigned" and (plate := (result.get("details") or {}).get("plate")):
+            result = {**result, "plate_characters": list("".join(plate.split()))}
         if self.ride.state == "review" and result.get("fare") and not result.get("spoken"):
             result = {**result, "fare_readback": fare_readback(result["fare"], self.ride_language),
                       "instruction": result.get("instruction", "") +
@@ -527,6 +531,9 @@ class VoiceSession:
                 await self.play(self.audio_buffer[:self.prefix_size])
                 self.played_prefix = self.prefix_size
                 await self.trace("reply_timing", path="verified_ride_phrase", elapsedMs=self.input_elapsed())
+            return
+        # A clipped registration cannot be independently transcribed as a whole.
+        if self.evidence.status == "driver_assigned" and self.evidence.details.get("plate"):
             return
         obs = self.evidence.observation
         if obs.get("ok") is not True:
@@ -651,7 +658,9 @@ class VoiceSession:
                     "Your last audio was withheld. Give a short, accurate reply in the rider’s language. "
                     "This is a delivery retry, never rider approval. Do not call tools. Do not mention codes. "
                     "If a quote is ready ask whether to book it at its exact price, saying both rupees and paise. If no outcome could be "
-                    "verified, say so. Use fare_readback words exactly, including every paisa. For final_pickup, ask whether the observed pickup and map-marker "
+                    "verified, say so. On driver_assigned, give the observed driver's name, vehicle and ETA; "
+                    "leave out the plate on this retry. Use fare_readback words exactly, including every paisa. "
+                    "For final_pickup, ask whether the observed pickup and map-marker "
                     "locations are right. Wait for a new answer. Use only these facts: " + json.dumps(facts, ensure_ascii=False)}}))
                 self.cancel_repair_timer()
                 self.repair_timer = asyncio.create_task(self.await_repair())
