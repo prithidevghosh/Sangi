@@ -3,6 +3,7 @@ Run only on a disposable emulator. Requires websockets, adb, and the qa + fixtur
 """
 
 import argparse
+from contextlib import contextmanager, nullcontext
 import sqlite3
 import sys
 import tempfile
@@ -43,6 +44,7 @@ SCENARIOS = (
     "current_location_off",
     "nested_home_pickup",
     "current_location_fix",
+    "current_location_fused",
     "uncertain",
     "stale_checkpoint",
     "multi_step",
@@ -61,6 +63,27 @@ def adb(*args):
 
 def shell(*args):
     return adb("shell", *args)
+
+
+@contextmanager
+def indoor_location_providers():
+    # On this disposable emulator, supply only a fused estimate. A fresh GPS cache
+    # from the preceding scenario would otherwise hide the original regression.
+    op = shell("appops", "get", "com.android.shell", "android:mock_location")
+    mode = re.search(r"MOCK_LOCATION: (\w+)", op)
+    installed = []
+    shell("appops", "set", "com.android.shell", "android:mock_location", "allow")
+    try:
+        for provider in ("gps", "network", "fused"):
+            shell("cmd", "location", "providers", "add-test-provider", provider)
+            installed.append(provider)
+        shell("cmd", "location", "providers", "set-test-provider-enabled", "fused", "true")
+        yield
+    finally:
+        for provider in reversed(installed):
+            shell("cmd", "location", "providers", "remove-test-provider", provider)
+        shell("appops", "set", "com.android.shell", "android:mock_location", mode[1] if mode else "default")
+
 
 
 def open_test_app():
@@ -186,6 +209,9 @@ def prepare(case, first):
                        input=b'<map><boolean name="pending" value="true"/></map>', check=True)
     shell("pm", "clear", FIX)
     shell("pm", "grant", QA, "android.permission.RECORD_AUDIO")
+    if case == "current_location_fused":
+        shell("run-as", QA, "mkdir", "-p", "no_backup")
+        shell("run-as", QA, "touch", "no_backup/voice-debug.enabled")
     # Set the isolated fixture's starting conditions before its first Activity opens.
     # Android can discard launch extras when another task quickly becomes foreground.
     flags = {
@@ -367,9 +393,9 @@ async def exercise(ws, case):
         assert fresh.get("state") == "need_destination_from_here" and counts() == 1, fresh
         return received
 
-    if case in {"nested_home_pickup", "current_location_off", "current_location_fix", "fare_during_dropoff", "fare_already_open", "replace_stale_dropoff"}:
+    if case in {"nested_home_pickup", "current_location_off", "current_location_fix", "current_location_fused", "fare_during_dropoff", "fare_already_open", "replace_stale_dropoff"}:
         old_mode = shell("settings", "get", "secure", "location_mode")
-        location_on = case == "current_location_fix"
+        location_on = case in {"current_location_fix", "current_location_fused"}
         shell("cmd", "location", "set-location-enabled", str(location_on).lower())
         if location_on:
             for accuracy in ("COARSE", "FINE"):
@@ -377,7 +403,11 @@ async def exercise(ws, case):
 
         async def send_fix():
             while True:
-                adb("emu", "geo", "fix", "77.5946", "12.9716")
+                if case == "current_location_fused":
+                    shell("cmd", "location", "providers", "set-test-provider-location", "fused",
+                          "--location", "12.9716,77.5946", "--accuracy", "95")
+                else:
+                    adb("emu", "geo", "fix", "77.5946", "12.9716")
                 await asyncio.sleep(0.5)
 
         feed = asyncio.create_task(send_fix()) if location_on else None
@@ -535,7 +565,7 @@ async def exercise(ws, case):
         and quote["fare"] == "₹184"
         and "South Gate" in quote["destination"]
     ), quote
-    if case in {"current_location_off", "current_location_fix"}:
+    if case in {"current_location_off", "current_location_fix", "current_location_fused"}:
         assert quote["pickup"] == expected_pickup and counts() == 0, quote
         if case == "current_location_off":
             return received
@@ -673,11 +703,22 @@ async def run(cases):
 
     async with serve(handler, "127.0.0.1", 8786):
         for index, current in enumerate(cases):
-            await asyncio.to_thread(prepare, current, index == 0)
-            n, err = await asyncio.wait_for(completed.get(), 65)
-            if err:
-                raise err
-            print(f"PASS {current} ({n} microphone frames received)", flush=True)
+            if current == "current_location_fused" and int(shell("getprop", "ro.build.version.sdk")) < 31:
+                print("SKIP current_location_fused (requires Android 12+)", flush=True)
+                continue
+            providers = indoor_location_providers() if current == "current_location_fused" else nullcontext()
+            with providers:
+                await asyncio.to_thread(prepare, current, index == 0)
+                n, err = await asyncio.wait_for(completed.get(), 65)
+                if err:
+                    raise err
+                if current == "current_location_fused":
+                    folder = "no_backup/voice-traces"
+                    latest = max(shell("run-as", QA, "ls", folder).splitlines())
+                    events = [json.loads(line) for line in shell("run-as", QA, "cat", folder + "/" + latest).splitlines()]
+                    assert any(e["event"] == "pickup_location" and e["detail"]["phase"] == "nearby_estimate"
+                               and e["detail"]["source"] == "fused" for e in events)
+                print(f"PASS {current} ({n} microphone frames received)", flush=True)
             if current == "uncertain":
                 current = "restart_after_uncertain"
                 await asyncio.to_thread(restart_after_uncertain)
