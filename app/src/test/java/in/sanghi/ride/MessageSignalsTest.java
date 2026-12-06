@@ -16,6 +16,7 @@ public class MessageSignalsTest {
 
   @Test public void threatenedExpiryRequiresAnAffirmativeRequest() {
     assertTrue(MessageSignals.inspect("Enter your OTP or your case will expire").contains("requests_secret"));
+    assertFalse(MessageSignals.inspect("Enter the OTP for your account before the code expires").contains("requests_secret"));
     assertFalse(MessageSignals.inspect("Your OTP expires in five minutes. Do not enter it anywhere else.").contains("requests_secret"));
   }
 

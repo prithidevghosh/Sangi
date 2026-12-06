@@ -61,6 +61,7 @@ def run(serial, live_gemini=False):
     if live_gemini:
         cases.insert(0, ("Scan this payment QR to receive your refund.", "Strong scam warning"))
     shell("am","start","-W","-n",fixture+"/.WhatsAppFixture")
+    find("Enter your OTP or your account will be blocked.")
     x,y,r,b = overlay_bounds("Ask Sangi shortcut")
     shell("input","tap",str((x+r)//2),str((y+b)//2))
     find("Strong scam warning")
