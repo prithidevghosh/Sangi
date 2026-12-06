@@ -29,6 +29,7 @@ SCENARIOS = (
     "decline",
     "missing_pickup",
     "current_location_off",
+    "current_location_fix",
     "uncertain",
     "multi_step",
     "unsupported_ui",
@@ -250,22 +251,51 @@ async def exercise(ws, case):
         assert counts() == 1
         return received
 
-    if case == "current_location_off":
+    if case in {"current_location_off", "current_location_fix"}:
         old_mode = shell("settings", "get", "secure", "location_mode")
-        shell("cmd", "location", "set-location-enabled", "false")
+        location_on = case == "current_location_fix"
+        shell("cmd", "location", "set-location-enabled", str(location_on).lower())
+        if location_on:
+            for accuracy in ("COARSE", "FINE"):
+                shell("pm", "grant", QA, f"android.permission.ACCESS_{accuracy}_LOCATION")
+
+        async def send_fix():
+            while True:
+                adb("emu", "geo", "fix", "77.5946", "12.9716")
+                await asyncio.sleep(0.5)
+
+        feed = asyncio.create_task(send_fix()) if location_on else None
         try:
-            await user("मेरे को करंट लोकेशन से पिक अप कीजिए, लाइब्रेरी जाना है")
-            prompt = await tool("search_destination", {
-                "address": "Blue Peacock Library", "use_current_pickup": True}, "current")
-            assert prompt["state"] == "need_pickup" and "off" in prompt["instruction"], prompt
-            await spoken_question()
-            await user("Lake Road")
-            pickup = await tool("search_pickup", {"ticket": prompt["ticket"], "address": "Lake Road"}, "landmark")
-            assert pickup["options"] == ["Lake Road · Bengaluru"], pickup
+            if location_on:
+                await user("मेरे को करंट लोकेशन से पिक अप कीजिए, लाइब्रेरी जाना है")
+                search = {"address": "Blue Peacock Library", "use_current_pickup": True}
+            else:
+                await user("mere ko current location se pick up kijiye")
+                opened = await tool("start_current_pickup", {}, "open")
+                assert opened["state"] == "need_destination_from_here", opened
+                await spoken_question()
+                await user("Blue Peacock Library")
+                search = {"address": "Blue Peacock Library"}
+            prompt = await tool("search_destination", search, "current")
+            if prompt["state"] == "need_pickup":
+                # Stock AOSP has GPS but no system geocoder.
+                expected = "could not identify a nearby street" if location_on else "off"
+                assert expected in prompt["instruction"], prompt
+                await spoken_question()
+                await user("Lake Road")
+                pickup = await tool("search_pickup", {"ticket": prompt["ticket"], "address": "Lake Road"}, "landmark")
+                assert pickup["options"] == ["Lake Road · Bengaluru"], pickup
+            else:
+                assert location_on and prompt["state"] == "choose_pickup", prompt
+                pickup = prompt
+            expected_pickup = pickup["options"][0].split(" · ")[0]
             await spoken_question()
             await user("हाँ")
             options = await tool("confirm_pickup", {"ticket": pickup["ticket"], "number": 1}, "confirm")
         finally:
+            if feed:
+                feed.cancel()
+                await asyncio.gather(feed, return_exceptions=True)
             shell("settings", "put", "secure", "location_mode", old_mode)
     else:
         await user("Book a ride to the Blue Peacock Library")
@@ -303,8 +333,8 @@ async def exercise(ws, case):
         and quote["fare"] == "₹184"
         and "South Gate" in quote["destination"]
     ), quote
-    if case == "current_location_off":
-        assert quote["pickup"] == "Lake Road" and counts() == 0, quote
+    if case in {"current_location_off", "current_location_fix"}:
+        assert quote["pickup"] == expected_pickup and counts() == 0, quote
         return received
     # A model emitting a booking tool without a fresh rider turn must have no effect.
     premature = await tool("book_ride", {"ticket": quote["ticket"]}, "premature")

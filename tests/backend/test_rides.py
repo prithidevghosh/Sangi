@@ -152,6 +152,28 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.actions[1:], [("locate_pickup", {}), ("search_current_pickup", {})])
             self.assertEqual(self.ride.destination_query, "Museum")
 
+    async def test_pickup_only_opens_uber_then_remembers_origin(self):
+        async def device(command, args):
+            self.actions.append(command)
+            if command == "open_ride_app":
+                return {"ok": True}
+            if command == "search":
+                self.assertEqual(args, {"address": "Station", "forcePickup": True})
+                return {"ok": True, "pickupRequired": True}
+            if command == "locate_pickup":
+                return {"ok": True}
+            self.assertEqual(command, "search_current_pickup")
+            return {"ok": True, "options": ["Market gate"]}
+
+        self.ride.execute = device
+        self.ride.reply = "mere ko current location se pick up kijiye"
+        result = await self.ride.handle("start_current_pickup", {})
+        self.assertEqual(result["state"], "need_destination_from_here")
+        self.assertEqual(self.actions, ["open_ride_app"])
+        self.ride.reply = "Station"
+        result = await self.ride.handle("search_destination", {"address": "Station"})
+        self.assertEqual(result["options"], ["Market gate"])
+
     async def test_unavailable_location_allows_named_pickup_without_losing_destination(self):
         async def device(command, args):
             if command == "search":

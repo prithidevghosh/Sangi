@@ -135,13 +135,21 @@ class Ride:
         if name == "stop_task":
             self.reset()
             return await self.execute("stop", {})
-        if name == "search_destination":
+        if name in {"start_current_pickup", "search_destination"}:
             if self.store.pending(self.device):
                 return error(
                     "A prior booking is unresolved. Check Uber before starting another."
                 )
             if not self.reply.strip():
                 return error("Wait for the rider to speak.")
+            if name == "start_current_pickup":
+                opened = await self.execute("open_ride_app", {})
+                if not opened.get("ok"):
+                    return opened
+                return {**self.ask("need_destination_from_here"),
+                        "instruction": "Uber is open. Ask where they want to go. Keep the current pickup for their answer."}
+            continuing_from_here = self.state == "need_destination_from_here" and time.monotonic() < self.expires
+            current = args.get("use_current_pickup", continuing_from_here) is True
             address = args.get("address")
             if not isinstance(address, str) or not 2 <= len(address.strip()) <= 220:
                 return error("Ask for a more specific address.")
@@ -149,7 +157,7 @@ class Ride:
             self.vehicle = str(args.get("vehicle", "")).strip()
             self.destination_query = address.strip()
             self.confirmed_pickup = ""
-            return await self.search_drop("search", current=args.get("use_current_pickup") is True)
+            return await self.search_drop("search", current=current)
         expected = {
             "search_pickup": "choose_pickup" if self.state == "choose_pickup" else "need_pickup",
             "confirm_pickup": "choose_pickup",

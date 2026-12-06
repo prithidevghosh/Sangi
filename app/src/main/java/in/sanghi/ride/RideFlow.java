@@ -124,6 +124,24 @@ final class RideFlow {
       case "search", "resume_destination", "search_pickup" -> search(action, args.optString("address"), args.optBoolean("forcePickup"), cb);
       case "locate_pickup" -> locatePickup(cb);
       case "search_current_pickup" -> search("search_pickup", locatedAddress, false, cb);
+      case "open_ride_app" -> {
+        if (prefs.getBoolean("pending", false) || RideAccess.current == null) {
+          cb.send(json("ok", false, "message", "Check the previous booking and enable Sangi ride assistance."));
+          return;
+        }
+        var launch = ctx.getPackageManager().getLaunchIntentForPackage(BuildConfig.RIDE_PACKAGE);
+        if (launch == null) {
+          cb.send(json("ok", false, "message", "Install Uber and sign in first."));
+          return;
+        }
+        pause();
+        if (screen() == null) RideAccess.current.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        await(8000, () -> {
+          if (screen() == null) return false;
+          cb.send(json("ok", true));
+          return true;
+        }, () -> finishError(cb, "I couldn’t open Uber on this phone."));
+      }
       case "select_pickup" -> select(args, true, cb);
       case "select" -> select(args, false, cb);
       case "quote" -> quote(args, cb);
