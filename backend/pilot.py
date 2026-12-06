@@ -108,7 +108,7 @@ class Bookings:
 bookings = Bookings()
 
 
-@app.get("/healthz")
+@app.get("/health")
 def health():
     return {"status": "ok"}
 
