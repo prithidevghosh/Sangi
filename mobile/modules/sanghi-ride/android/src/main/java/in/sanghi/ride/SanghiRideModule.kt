@@ -32,10 +32,17 @@ class SanghiRideModule : Module() {
 
         View(SanghiRouteView::class) {}
 
+        AsyncFunction("activate") { code: String ->
+            Backend.request("POST", "/v1/activate", org.json.JSONObject().put("code", code.trim()))
+            context.getSharedPreferences("pilot", 0).edit().putBoolean(BuildConfig.API_ORIGIN, true).apply()
+            true
+        }
+
         AsyncFunction("status") {
             val voice = Voice.active
             mapOf(
                 "accessEnabled" to (RideAccess.current != null),
+                "needsInvite" to (BuildConfig.DEVICE_CREDENTIAL.isEmpty() && !context.getSharedPreferences("pilot", 0).getBoolean(BuildConfig.API_ORIGIN, false)),
                 "listening" to (voice != null),
                 "caption" to (voice?.caption ?: ""),
                 "detail" to context.getSharedPreferences("ride", 0)

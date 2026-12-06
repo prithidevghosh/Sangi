@@ -55,8 +55,9 @@ final class LiveSession extends WebSocketListener {
             () -> {
               try {
                 var session = Backend.request("POST", "/v1/voice/sessions", json());
-                String path =
-                    "/v1/voice/sessions/" + java.util.UUID.fromString(session.getString("id"));
+                String id = session.getString("id");
+                if (!id.matches("[a-fA-F0-9.\\-]{32,100}")) throw new IllegalArgumentException("Invalid session ID");
+                String path = "/v1/voice/sessions/" + id;
                 if (closed.get()) {
                   Backend.request("DELETE", path, null);
                   return;

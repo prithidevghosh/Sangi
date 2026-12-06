@@ -42,11 +42,31 @@ final class Backend {
     return builder.build();
   }
 
+  private static volatile String installationToken;
+
+  static synchronized void configureInstallation() throws Exception {
+    if (!BuildConfig.DEVICE_CREDENTIAL.isEmpty() || installationToken != null) return;
+    String alias = "sangi-pilot-v1";
+    var store = KeyStore.getInstance("AndroidKeyStore");
+    store.load(null);
+    if (!store.containsAlias(alias)) {
+      var generator = javax.crypto.KeyGenerator.getInstance("HmacSHA256", "AndroidKeyStore");
+      generator.init(new android.security.keystore.KeyGenParameterSpec.Builder(alias,
+          android.security.keystore.KeyProperties.PURPOSE_SIGN).build());
+      generator.generateKey();
+    }
+    var mac = javax.crypto.Mac.getInstance("HmacSHA256");
+    mac.init(store.getKey(alias, null));
+    installationToken = Base64.encodeToString(mac.doFinal(BuildConfig.API_ORIGIN.getBytes(
+        java.nio.charset.StandardCharsets.UTF_8)), Base64.NO_PADDING | Base64.NO_WRAP | Base64.URL_SAFE);
+  }
+
   static JSONObject request(String method, String path, JSONObject data) throws Exception {
+    configureInstallation();
     var b =
         new Request.Builder()
             .url(BuildConfig.API_ORIGIN + path)
-            .header("Authorization", "Bearer " + BuildConfig.DEVICE_CREDENTIAL);
+            .header("Authorization", "Bearer " + (installationToken != null ? installationToken : BuildConfig.DEVICE_CREDENTIAL));
     var body =
         data == null
             ? null
@@ -57,6 +77,8 @@ final class Backend {
             switch (r.code()) {
               case 503 -> "Sanghi’s voice service isn’t configured yet. Contact the project owner.";
               case 401 -> "This build needs to be paired with the Sanghi backend.";
+              case 403 -> "This invitation is invalid or has already been used.";
+              case 429 -> "Sanghi’s pilot voice allowance has been reached. Try again tomorrow.";
               case 409 ->
                   "Another session or booking decision is still active. Check Uber and try again.";
               default -> "Sanghi’s server returned HTTP " + r.code() + ".";

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Alert, AppState, PermissionsAndroid, Pressable, ScrollView, StatusBar, StyleSheet, Text, View,
+  Alert, AppState, PermissionsAndroid, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { requireNativeModule, requireNativeViewManager } from 'expo-modules-core';
@@ -12,6 +12,7 @@ const paper = '#faf4e8';
 
 export default function App() {
   const [ride, setRide] = useState(null);
+  const [invite, setInvite] = useState('');
   const [busy, setBusy] = useState(false);
   const handling = useRef(false);
 
@@ -40,7 +41,10 @@ export default function App() {
     setBusy(true);
     try {
       const current = await Ride.status();
-      if (current.listening) await Ride.endVoice();
+      if (current.needsInvite) {
+        await Ride.activate(invite);
+        setInvite('');
+      } else if (current.listening) await Ride.endVoice();
       else if (!current.accessEnabled) await Ride.openControls(true);
       else {
         const mic = PermissionsAndroid.PERMISSIONS.RECORD_AUDIO;
@@ -80,10 +84,12 @@ export default function App() {
           </View>
         </View>
         <View style={styles.footer}>
+          {ride?.needsInvite && <TextInput value={invite} onChangeText={setInvite} placeholder="Tester invite code"
+            accessibilityLabel="Tester invite code" autoCapitalize="none" autoCorrect={false} secureTextEntry />}
           <Text accessibilityLiveRegion="polite" style={styles.hint}>{hint}</Text>
           <Pressable disabled={busy || !ride} accessibilityRole="button" onPress={talk}
             style={({pressed}) => [styles.talk, pressed && styles.pressed]}>
-            <Text style={styles.talkText}>{ride?.listening ? 'End voice session' : 'Talk to Sanghi'}</Text>
+            <Text style={styles.talkText}>{ride?.needsInvite ? 'Activate this phone' : ride?.listening ? 'End voice session' : 'Talk to Sangi'}</Text>
           </Pressable>
         </View>
       </ScrollView>
