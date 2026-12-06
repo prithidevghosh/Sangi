@@ -1,5 +1,6 @@
-"""Persist only the booking interlock; no audio, addresses, or transcripts."""
+"""Per-device booking interlock and explicitly taught YouTube preferences."""
 
+import json
 import sqlite3
 from contextlib import closing
 
@@ -11,6 +12,25 @@ class BookingStore:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS bookings (device TEXT PRIMARY KEY, operation TEXT NOT NULL)"
             )
+
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS youtube_routines (device TEXT, phrase TEXT, routine TEXT NOT NULL, "
+                "PRIMARY KEY(device, phrase))"
+            )
+
+    def youtube_routines(self, device):
+        with closing(sqlite3.connect(self.path)) as db:
+            return {key: json.loads(data) for key, data in db.execute(
+                "SELECT phrase, routine FROM youtube_routines WHERE device=?", (device,))}
+
+    def add_youtube_routine(self, device, key, routine):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            return db.execute("INSERT OR IGNORE INTO youtube_routines VALUES (?, ?, ?)",
+                              (device, key, json.dumps(routine))).rowcount == 1
+
+    def remove_youtube_routine(self, device, key):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("DELETE FROM youtube_routines WHERE device=? AND phrase=?", (device, key))
 
     def operation(self, device):
         with closing(sqlite3.connect(self.path)) as db:

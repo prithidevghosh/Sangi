@@ -77,6 +77,22 @@ def activate(body: Activation, credentials=Depends(auth)):
 
 
 class Bookings:
+    def routines(self, device):
+        return db.collection("sangi_testers").document(device).collection("youtube_routines")
+
+    def youtube_routines(self, device):
+        return {doc.get("key"): doc.get("routine") for doc in self.routines(device).stream()}
+
+    def add_youtube_routine(self, device, key, routine):
+        try:
+            self.routines(device).document(digest(key)).create({"key": key, "routine": routine})
+        except AlreadyExists:
+            return False
+        return True
+
+    def remove_youtube_routine(self, device, key):
+        self.routines(device).document(digest(key)).delete()
+
     def ref(self, device):
         return db.collection("sangi_bookings").document(device)
 
