@@ -183,7 +183,7 @@ def prepare(case, first):
 
 async def exercise(ws, case):
     setup = json.loads(await ws.recv())["setup"]
-    assert setup["model"] == "models/gemini-3.1-flash-live-preview"
+    assert setup["model"] == "projects/fixture/locations/us-central1/publishers/google/models/gemini-live-2.5-flash-native-audio"
     assert (
         "inputAudioTranscription" in setup and setup["tools"][0]["functionDeclarations"]
     )

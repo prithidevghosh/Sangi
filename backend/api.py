@@ -17,7 +17,8 @@ from fastapi import (
 from pydantic import BaseModel, StrictBool
 from websockets.exceptions import WebSocketException
 from .store import BookingStore
-from .voice import GOOGLE, VoiceSession
+from google.auth.exceptions import GoogleAuthError
+from .voice import VoiceSession
 
 
 class Reconciliation(BaseModel):
@@ -35,7 +36,7 @@ class RideCheckpoint(BaseModel):
     pending_operation: str | None
 
 
-def create_app(*, devices, read_key, db, upstream=GOOGLE):
+def create_app(*, devices, access_token, db, upstream, model):
     app = FastAPI(title="Sanghi voice and rides", version="1.0")
     store = BookingStore(db)
     sessions = {}
@@ -62,10 +63,20 @@ def create_app(*, devices, read_key, db, upstream=GOOGLE):
     async def health():
         return {"status": "ok"}
 
+    async def provider_token():
+        try:
+            token = await asyncio.to_thread(access_token)
+        except (GoogleAuthError, OSError, ValueError):
+            token = None
+        if not token:
+            raise HTTPException(
+                503, "Configure Vertex project and application default credentials"
+            )
+        return token
+
     @app.get("/readyz")
     async def readiness():
-        if not read_key():
-            raise HTTPException(503, "Voice provider is not configured")
+        await provider_token()
         return {"status": "configured"}
 
     @app.get("/v1/ride", response_model=RideCheckpoint)
@@ -86,8 +97,6 @@ def create_app(*, devices, read_key, db, upstream=GOOGLE):
     @app.post("/v1/voice/sessions", status_code=201, response_model=SessionLease)
     async def create(owner: str = Depends(device)):
         prune()
-        if not read_key():
-            raise HTTPException(503, "Voice provider is not configured")
         if any(s["owner"] == owner for s in sessions.values()):
             raise HTTPException(409, "Voice session already open")
         now = time.monotonic()
@@ -101,9 +110,15 @@ def create_app(*, devices, read_key, db, upstream=GOOGLE):
         sessions[ident] = {
             "owner": owner,
             "token": token,
-            "expires": time.monotonic() + 30,
+            "expires": float("inf"),
             "active": False,
         }
+        try:
+            sessions[ident]["provider_token"] = await provider_token()
+        except BaseException:
+            sessions.pop(ident, None)
+            raise
+        sessions[ident]["expires"] = time.monotonic() + 30
         return {"id": ident, "stream_token": token, "expires_in": 30}
 
     @app.delete("/v1/voice/sessions/{ident}", status_code=204)
@@ -132,7 +147,9 @@ def create_app(*, devices, read_key, db, upstream=GOOGLE):
         s.update(active=True, token="", task=asyncio.current_task())
         try:
             await ws.accept()
-            await VoiceSession(ws, upstream, read_key(), s["owner"], store).run()
+            await VoiceSession(
+                ws, upstream, s["provider_token"], model, s["owner"], store
+            ).run()
         except (
             WebSocketException,
             WebSocketDisconnect,

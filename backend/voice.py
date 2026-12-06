@@ -9,12 +9,12 @@ from websockets.asyncio.client import connect
 from .rides import Ride, error
 
 SETUP = json.loads(Path(__file__).with_name("gemini_setup.json").read_text())
-GOOGLE = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 
 
 class VoiceSession:
-    def __init__(self, phone, provider, key, device, store):
-        self.phone, self.provider, self.key = phone, provider, key
+    def __init__(self, phone, provider, token, model, device, store):
+        self.phone, self.provider, self.token = phone, provider, token
+        self.model = model
         self.ride = Ride(device, store, self.command)
         self.pending = {}
         self.completed = {}
@@ -129,12 +129,14 @@ class VoiceSession:
     async def run(self):
         async with connect(
             self.provider,
-            additional_headers={"x-goog-api-key": self.key},
+            additional_headers={"Authorization": f"Bearer {self.token}"},
             open_timeout=12,
             proxy=None,
             max_size=4_000_000,
         ) as self.google:
-            await self.google.send(json.dumps(SETUP))
+            await self.google.send(
+                json.dumps({"setup": {**SETUP["setup"], "model": self.model}})
+            )
             pumps = [
                 asyncio.create_task(self.from_phone()),
                 asyncio.create_task(self.from_google()),

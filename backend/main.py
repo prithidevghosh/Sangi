@@ -4,7 +4,8 @@ import hashlib
 import os
 from pathlib import Path
 import uvicorn
-from dotenv import dotenv_values
+from dotenv import load_dotenv
+from .vertex import VertexLive
 from .api import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,12 +16,16 @@ def main():
     credential = (LOCAL / "device-token").read_text().strip()
     if not credential:
         raise SystemExit("Run tools/configure_backend.py first")
+    load_dotenv(ROOT / ".env")
+    vertex = VertexLive(
+        os.getenv("GOOGLE_CLOUD_PROJECT", "").strip(),
+        os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1"),
+    )
     app = create_app(
         devices={hashlib.sha256(credential.encode()).hexdigest(): "development-phone"},
-        read_key=lambda: (
-            os.getenv("GEMINI_API_KEY")
-            or dotenv_values(ROOT / ".env").get("GEMINI_API_KEY")
-        ),
+        access_token=vertex.access_token,
+        upstream=vertex.endpoint,
+        model=vertex.model,
         db=LOCAL / "bookings.sqlite3",
     )
     uvicorn.run(

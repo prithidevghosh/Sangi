@@ -13,7 +13,9 @@ class ApiTest(unittest.TestCase):
             c = TestClient(
                 create_app(
                     devices={hashlib.sha256(b"local").hexdigest(): "d"},
-                    read_key=lambda: bool(configured),
+                    model="projects/fixture/locations/us-central1/publishers/google/models/gemini-live-2.5-flash-native-audio",
+                    upstream="ws://localhost",
+                    access_token=lambda: bool(configured),
                     db=Path(d) / "state",
                 )
             )
@@ -45,7 +47,9 @@ class ApiTest(unittest.TestCase):
             key = "device-example"
             app = create_app(
                 devices={hashlib.sha256(key.encode()).hexdigest(): "owner"},
-                read_key=lambda: "fixture",
+                model="projects/fixture/locations/us-central1/publishers/google/models/gemini-live-2.5-flash-native-audio",
+                upstream="ws://localhost",
+                access_token=lambda: "fixture",
                 db=Path(d) / "state",
             )
             with TestClient(app) as client:

@@ -13,7 +13,8 @@ from backend.api import create_app
 if __name__ == "__main__":
     app = create_app(
         devices={hashlib.sha256(b"fixture-only").hexdigest(): "emulator"},
-        read_key=lambda: "simulation",
+        model="projects/fixture/locations/us-central1/publishers/google/models/gemini-live-2.5-flash-native-audio",
+        access_token=lambda: "simulation",
         db=sys.argv[1],
         upstream="ws://127.0.0.1:8786/test",
     )
