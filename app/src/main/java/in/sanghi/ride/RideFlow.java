@@ -41,7 +41,7 @@ final class RideFlow {
   String finalPickupId = "", finalAddress = "", finalPin = "";
   CurrentPickup.Request locationRequest;
   long deadline;
-  boolean duplicateName;
+  boolean duplicateName, tappedDestination, sawSelectedFareSheet;
 
   static JSONObject json(Object... pairs) {
     JSONObject o = new JSONObject();
@@ -66,6 +66,7 @@ final class RideFlow {
 
   void pause() {
     youtube.cancel();
+    tappedDestination = sawSelectedFareSheet = false;
     generation++;
     cancelLocation();
     if (prefs.getBoolean("pending", false)) stage = Stage.UNCERTAIN;
@@ -274,6 +275,7 @@ final class RideFlow {
     }
     cancelLocation();
     generation++;
+    tappedDestination = sawSelectedFareSheet = false;
     if (action.equals("search")) chosenPickup = "";
     stage = resuming ? Stage.RESUMING_DESTINATION : Stage.SEARCHING;
     query = address;
@@ -503,6 +505,7 @@ final class RideFlow {
       cb.send(json("ok", true));
       return;
     }
+    tappedDestination = true; // The complete ordered list and specific row were re-read immediately before tapping.
     stage = Stage.SELECTING;
     if (a.optBoolean("readFaresAfterSelect")) {
       // The fare reader waits for this exact route and its prices together.
@@ -515,7 +518,7 @@ final class RideFlow {
         () -> {
           var view = screen();
           if (view == null || (!view.showsDestination(chosen, duplicateName)
-              && view.summaryPickup(chosen, duplicateName).isEmpty())) return false;
+              && selectedSummaryPickup(view).isEmpty())) return false;
           var products = new JSONArray();
           for (var offer : view.offers()) products.put(offer.product());
           if (products.length() == 0) return false;
@@ -560,9 +563,27 @@ final class RideFlow {
     }
   }
 
+  String selectedSummaryPickup(RideAccess.Screen view) {
+    String from = view.summaryPickup(chosen, duplicateName && !tappedDestination);
+    if (duplicateName && !from.isBlank() && !chosenPickup.isBlank()
+        && !RideAccess.norm(from).equals(RideAccess.norm(chosenPickup.split(" · ", 2)[0]))) return "";
+    if (!from.isBlank()) sawSelectedFareSheet = true;
+    return from;
+  }
+
+  void onRouteEdit(android.view.accessibility.AccessibilityEvent event) {
+    if (!duplicateName || !tappedDestination || !sawSelectedFareSheet
+        || (stage != Stage.SELECTING && stage != Stage.REVIEW)) return;
+    var node = event.getSource();
+    if (node == null) return;
+    String label = RideAccess.Screen.own(node);
+    if (node.isEditable() || RideAccess.Screen.inside(node, "ub__text_search_v2_results")
+        || !RideAccess.Screen.pickupFromRoute(label, chosen).isEmpty()) tappedDestination = false;
+  }
+
   String routePickup(RideAccess.Screen view) {
     if (view == null) return "";
-    String summary = view.summaryPickup(chosen, duplicateName);
+    String summary = selectedSummaryPickup(view);
     if (!view.showsDestination(chosen, duplicateName) && summary.isEmpty()) return "";
     String from = view.pickup();
     return from.isBlank() ? summary : from;
@@ -577,11 +598,24 @@ final class RideFlow {
     var pages = new FarePages();
     var fares = new LinkedHashMap<String, String>();
     final String[] origin = {""};
+    final long[] unboundSince = {0};
     await(16000, () -> {
       if (pages.settling()) return false;
       var view = screen();
       String from = routePickup(view);
-      if (from.isEmpty()) return false;
+      if (from.isEmpty()) {
+        // A collapsed fare sheet sometimes omits route details. Its visible prices can
+        // still be read aloud, but this result cannot create a payment review.
+        if (view == null || !view.has("(?iu)choose a ride(?:\\s+.*)?")) { unboundSince[0] = 0; return false; }
+        var visiblePrices = new LinkedHashMap<String, String>();
+        for (var offer : view.offers()) visiblePrices.put(offer.product(), offer.fare());
+        if (visiblePrices.isEmpty()) { unboundSince[0] = 0; return false; }
+        if (unboundSince[0] == 0) unboundSince[0] = SystemClock.elapsedRealtime();
+        if (SystemClock.elapsedRealtime() - unboundSince[0] < 1400) return false;
+        cb.send(json("ok", true, "displayOnly", true, "fares", new JSONObject(visiblePrices)));
+        return true;
+      }
+      unboundSince[0] = 0;
       if (!origin[0].isEmpty() && !origin[0].equals(from)) {
         finishError(cb, "The pickup changed. Review the route before comparing fares.");
         return true;
@@ -611,7 +645,7 @@ final class RideFlow {
         () -> {
           var view = screen();
           if (view == null || (!view.showsDestination(chosen, duplicateName)
-              && view.summaryPickup(chosen, duplicateName).isEmpty())) return false;
+              && selectedSummaryPickup(view).isEmpty())) return false;
           var offer = exactOffer(view, args.optString("vehicle"));
           if (offer == null) {
             if (!pages.settling()) {
@@ -625,7 +659,7 @@ final class RideFlow {
             return false;
           }
           String observedPickup = view.pickup();
-          if (observedPickup.isBlank()) observedPickup = view.summaryPickup(chosen, duplicateName);
+          if (observedPickup.isBlank()) observedPickup = selectedSummaryPickup(view);
           if (observedPickup.isBlank()) return false;
           boolean selectedFareRow = offer.label().toLowerCase(Locale.ROOT).startsWith("selected,")
               && RideAccess.Screen.ORDER_FARE.matcher(offer.label()).find();

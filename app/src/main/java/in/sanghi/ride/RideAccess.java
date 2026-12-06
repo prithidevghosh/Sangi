@@ -26,7 +26,11 @@ public final class RideAccess extends AccessibilityService {
   }
 
   public void onAccessibilityEvent(AccessibilityEvent e) {
-    /* Snapshots are pulled only by an active task. */
+    if (e == null || !BuildConfig.RIDE_PACKAGE.contentEquals(str(e.getPackageName()))) return;
+    int type = e.getEventType();
+    var voice = Voice.active;
+    if (voice != null && voice.flow != null && (type == AccessibilityEvent.TYPE_VIEW_CLICKED
+        || type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)) voice.flow.onRouteEdit(e);
   }
 
   public void onInterrupt() {

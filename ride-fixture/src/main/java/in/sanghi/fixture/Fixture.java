@@ -15,7 +15,7 @@ public final class Fixture extends Activity {
   LinearLayout page, results;
   String query = "", chosen = "", product = "Uber Go", state = "home";
   int price = 184;
-  boolean acBooking;
+  boolean acBooking, duplicateHeader;
   boolean compareFares, loadingFares, needsBranch, dropAlreadySet, staleAirport;
   boolean refinedPickup;
   String pinStreet = "Lake Road";
@@ -61,6 +61,7 @@ public final class Fixture extends Activity {
     compareFares = flags.getBoolean("compareFares", false);
     if (compareFares) product = "Auto";
     acBooking = flags.getBoolean("acBooking", false);
+    duplicateHeader = flags.getBoolean("duplicateHeader", false);
     if (acBooking) product = "Non AC Saver";
     refinedPickup = flags.getBoolean("refinedPickup", false);
     multi = flags.getBoolean("multi", false);
@@ -189,7 +190,7 @@ public final class Fixture extends Activity {
     for (String branch : branches) {
       if (airport && query.contains("Terminal 1") && !branch.equals("Terminal 1")) continue;
       String title = airport ? "Kempegowda International Airport" : query;
-      if (acBooking) title += " " + branch;
+      if (acBooking && !duplicateHeader) title += " " + branch;
       String label = title + " · " + (replaceOptions ? "Revised " : "") + branch + ", Bengaluru";
       Button row = new Button(this);
       row.setId(View.generateViewId());

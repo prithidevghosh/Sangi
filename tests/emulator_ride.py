@@ -32,6 +32,7 @@ SCENARIOS = (
     "success",
     "youtube_to_uber",
     "ac_booking",
+    "duplicate_fare_header",
     "fare_change",
     "compare_fares",
     "fare_retry",
@@ -215,7 +216,8 @@ def prepare(case, first):
     # Set the isolated fixture's starting conditions before its first Activity opens.
     # Android can discard launch extras when another task quickly becomes foreground.
     flags = {
-        "acBooking": case == "ac_booking",
+        "acBooking": case in {"ac_booking", "duplicate_fare_header"},
+        "duplicateHeader": case == "duplicate_fare_header",
         "refinedPickup": case in {"pickup_pin_change", "pickup_pin_decline"},
         "nestedHome": case == "nested_home_pickup",
         "multi": case == "multi_step",
@@ -520,11 +522,18 @@ async def exercise(ws, case):
         )
         await asyncio.sleep(0.4)
     await spoken_question()
-    await user("दूसरा पता")
+    if case == "duplicate_fare_header":
+        await user("Blue Peacock Library")
+        clarify = await tool("confirm_destination", {"ticket": options["ticket"], "number": 2}, "repeated-title")
+        assert clarify["state"] == "choose_destination" and counts() == 0, clarify
+        await spoken_question()
+        await user("First wala")
+    else:
+        await user("दूसरा पता")
     quote = await tool(
-        "confirm_destination", {"number": 2, "ticket": options["ticket"]}, "pick"
+        "confirm_destination", {"number": 1 if case == "duplicate_fare_header" else 2, "ticket": options["ticket"]}, "pick"
     )
-    if case == "ac_booking":
+    if case in {"ac_booking", "duplicate_fare_header"}:
         assert quote["state"] == "choose_vehicle", quote
         await spoken_question()
         await send({"serverContent":{"modelTurn":{"parts":[{"inlineData":{
@@ -563,7 +572,7 @@ async def exercise(ws, case):
     assert (
         quote["state"] == "review"
         and quote["fare"] == "₹184"
-        and "South Gate" in quote["destination"]
+        and ("North Gate" if case == "duplicate_fare_header" else "South Gate") in quote["destination"]
     ), quote
     if case in {"current_location_off", "current_location_fix", "current_location_fused"}:
         assert quote["pickup"] == expected_pickup and counts() == 0, quote
