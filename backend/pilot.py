@@ -6,7 +6,6 @@ import os
 import re
 import secrets
 import time
-from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
@@ -24,10 +23,9 @@ vertex = VertexLive(PROJECT, os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1"))
 db = firestore.Client(project=PROJECT)
 app = FastAPI(title="Sangi pilot")
 auth = HTTPBearer(auto_error=False)
-# Charge each start a full five-minute slot, including failed or shorter calls.
-SECONDS = 300
-DAILY_DEVICE_SLOTS = 6
-DAILY_PROJECT_SLOTS = 48
+# A live worker renews its ownership. After a crash the phone can reconnect.
+LEASE_TTL = 120
+
 
 
 def digest(value):
@@ -141,25 +139,13 @@ def reconcile(body: Reconciliation, device=Depends(owner)):
 def start(device=Depends(owner)):
     ident = f"{device}.{uuid4().hex}"
     secret = secrets.token_urlsafe(32)
-    day = datetime.now(timezone.utc).date().isoformat()
     lease = db.collection("sangi_leases").document(device)
-    usage = db.collection("sangi_usage")
 
     @firestore.transactional
     def acquire(tx):
         current = lease.get(transaction=tx)
         if current.exists and current.get("expires") > time.time():
             raise HTTPException(409, "Session already open")
-        for name, limit in [
-            (day, DAILY_PROJECT_SLOTS),
-            (f"{day}.{device}", DAILY_DEVICE_SLOTS),
-        ]:
-            ref = usage.document(name)
-            count = ref.get(transaction=tx)
-            if count.exists and count.get("starts") >= limit:
-                raise HTTPException(429, "Daily pilot allowance reached")
-        for name in (day, f"{day}.{device}"):
-            tx.set(usage.document(name), {"starts": firestore.Increment(1)}, merge=True)
         tx.set(
             lease, {"id": ident, "token": digest(secret), "expires": time.time() + 30}
         )
@@ -179,7 +165,7 @@ def finish(tx, ref, ident):
 def close(ident: str, device=Depends(owner)):
     ref = db.collection("sangi_leases").document(device)
 
-    # An active stream owns its lease until socket closure or its deadline.
+    # An active stream owns its lease until socket closure.
     @firestore.transactional
     def close_unused(tx):
         snap = ref.get(transaction=tx)
@@ -189,6 +175,22 @@ def close(ident: str, device=Depends(owner)):
             tx.delete(ref)
 
     close_unused(db.transaction())
+
+
+@firestore.transactional
+def renew(tx, ref, ident):
+    snap = ref.get(transaction=tx)
+    if not snap.exists or snap.get("id") != ident:
+        return False
+    tx.update(ref, {"expires": time.time() + LEASE_TTL})
+    return True
+
+
+async def maintain_lease(ref, ident):
+    while True:
+        await asyncio.sleep(LEASE_TTL / 3)
+        if not await asyncio.to_thread(renew, db.transaction(), ref, ident):
+            return
 
 
 @app.websocket("/v1/voice/sessions/{ident}/stream")
@@ -211,7 +213,7 @@ async def stream(ws: WebSocket, ident: str):
             and secrets.compare_digest(snap.get("token"), digest(header[7:]))
         ):
             return False
-        tx.update(ref, {"token": "", "expires": time.time() + SECONDS + 10})
+        tx.update(ref, {"token": "", "expires": time.time() + LEASE_TTL})
         return True
 
     if not await asyncio.to_thread(claim, db.transaction()):
@@ -219,11 +221,17 @@ async def stream(ws: WebSocket, ident: str):
         return
     try:
         await ws.accept()
-        async with asyncio.timeout(SECONDS):
-            token = await asyncio.to_thread(vertex.access_token)
-            await VoiceSession(
-                ws, vertex.endpoint, token, vertex.model, device, bookings
-            ).run()
+        token = await asyncio.to_thread(vertex.access_token)
+        voice = VoiceSession(ws, vertex.endpoint, token, vertex.model, device, bookings)
+        tasks = [asyncio.create_task(voice.run()), asyncio.create_task(maintain_lease(ref, ident))]
+        try:
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
     except (WebSocketDisconnect, WebSocketException, TimeoutError):
         pass
     finally:

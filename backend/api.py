@@ -5,7 +5,6 @@ import hashlib
 import secrets
 import time
 from uuid import uuid4
-from collections import deque
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi import (
     Depends,
@@ -41,7 +40,6 @@ def create_app(*, devices, access_token, db, upstream, model):
     store = BookingStore(db)
     sessions = {}
 
-    starts = {}
     bearer = HTTPBearer(auto_error=False)
 
     def device(auth: HTTPAuthorizationCredentials | None = Depends(bearer)):
@@ -99,13 +97,6 @@ def create_app(*, devices, access_token, db, upstream, model):
         prune()
         if any(s["owner"] == owner for s in sessions.values()):
             raise HTTPException(409, "Voice session already open")
-        now = time.monotonic()
-        recent = starts.setdefault(owner, deque())
-        while recent and recent[0] <= now - 60:
-            recent.popleft()
-        if len(recent) >= 12:
-            raise HTTPException(429, "Session limit reached; retry in a minute.")
-        recent.append(now)
         ident, token = str(uuid4()), secrets.token_urlsafe(32)
         sessions[ident] = {
             "owner": owner,

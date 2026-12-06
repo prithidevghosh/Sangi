@@ -23,7 +23,7 @@ The [README](README.md) contains the first-run instructions, Android prerequisit
 
 | Component | Responsibility |
 |---|---|
-| [HTTP and stream gateway](backend/api.py) | Authenticates devices, creates single-use stream leases, limits session starts, exposes checkpoint reconciliation and terminates sessions. |
+| [HTTP and stream gateway](backend/api.py) | Authenticates devices, creates single-use stream leases, exposes checkpoint reconciliation and terminates sessions. |
 | [Voice session](backend/voice.py) | Connects to Google using the server credential, supplies the [model setup and tool schemas](backend/gemini_setup.json), streams audio, assembles transcriptions and routes tool results. |
 | [Ride policy](backend/rides.py) | Owns the destination list, selected option, vehicle preference, quote, speech approval, quote expiration and transition rules. A correction, changed fare or unclear reply requires renewed review. |
 | [Booking store](backend/store.py) | Uses a SQLite primary key per provisioned device. A booking operation is committed before a submit command leaves the backend. An unknown outcome keeps the interlock across server and phone restarts. |
@@ -39,8 +39,8 @@ Base URL for local device testing is `https://<Mac-IP>:8791`. The API’s OpenAP
 |---|---|
 | `GET /healthz` | Process liveness. Returns 200 even when voice has not been configured. |
 | `GET /readyz` | Returns 200 if a provider credential is configured, or 503 if missing. This checks configuration presence, not validity or remaining quota. |
-| `POST /v1/voice/sessions` | Returns 201 with `id`, `stream_token`, `expires_in`. Each lease can open one stream within 30 seconds. Returns 401 for bad device authentication, 503 for missing provider configuration, 409 for an existing lease/session and 429 after the per-device start allowance is exhausted. |
-| `WS /v1/voice/sessions/{id}/stream` | Requires `Authorization: Bearer <stream_token>`. Upgrading consumes the token. Either endpoint closing ends the upstream model session. The server bounds streaming time to 15 minutes. |
+| `POST /v1/voice/sessions` | Returns 201 with `id`, `stream_token`, `expires_in`. Each lease can open one stream within 30 seconds. Returns 401 for bad device authentication, 503 for missing provider configuration and 409 for an existing lease/session. |
+| `WS /v1/voice/sessions/{id}/stream` | Requires `Authorization: Bearer <stream_token>`. Upgrading consumes the token. Either endpoint closing ends the upstream model session. |
 | `DELETE /v1/voice/sessions/{id}` | Cancels the owner’s lease or active session; returns 204. This does not cancel an existing Uber trip. |
 | `GET /v1/ride` | Returns `{"pending_operation":null}` or the device’s opaque unresolved operation ID. |
 | `POST /v1/ride/reconcile` | Requires `{"checked_uber":true,"operation":"<observed id>"}` with no active voice session. A changed operation is rejected with 409. The phone’s Settings action asks the person to check Uber before clearing both checkpoints. |

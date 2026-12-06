@@ -161,7 +161,7 @@ class VoiceSession:
             ]
             try:
                 done, _ = await asyncio.wait(
-                    pumps, return_when=asyncio.FIRST_COMPLETED, timeout=900
+                    pumps, return_when=asyncio.FIRST_COMPLETED
                 )
                 for task in done:
                     task.result()

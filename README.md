@@ -37,7 +37,7 @@ The backend holds the Gemini credential, configures the model and its tools, and
 
 The signed ARM64 APK in `dist/Sangi-Pilot.apk` uses Sangi's Cloud Run API in project `sangi-516818`. Give each tester the APK and one unused invite. They install the app, enter the invite once, then grant microphone and Android accessibility access for ride assistance. Uber must be installed and signed in for actual rides. Reinstalling or clearing app data requires a new invitation. The same APK runs against Cloud Run on a local phone or emulator with the Mac backend and Metro stopped.
 
-The Cloud Run service uses the attached `sangi-voice` account to open Vertex Live sessions. Firestore stores invite redemptions, device identities, short-lived session leases, daily counts and pending booking operations. A session lasts up to five minutes. Six starts per installation and 48 across the pilot are allowed per UTC day. A failed or interrupted session uses one start. These limits control voice sessions; infrastructure and storage charges are billed separately.
+The Cloud Run service uses the attached `sangi-voice` account to open Vertex Live sessions. Firestore stores invite redemptions, device identities, renewable session leases and pending booking operations. An activated tester can start another voice session whenever the previous one ends.
 
 The operator can mint additional invites using their Google Cloud CLI login:
 
@@ -46,7 +46,7 @@ The operator can mint additional invites using their Google Cloud CLI login:
 .venv/bin/python tools/pilot_invites.py --project sangi-516818 --count 5 --output .sangi-local/next-invites.txt
 ```
 
-Keep each invite private. To revoke a tester, find its device digest in the redeemed Firestore invite and remove the matching `sangi_testers` document. New session requests will be rejected. Active sessions expire automatically. Keep the signing store and password in `.sangi-local` backed up privately for future signed APK updates.
+Keep each invite private. To revoke a tester, find its device digest in the redeemed Firestore invite and remove the matching `sangi_testers` document. New session requests will be rejected. An existing stream can continue until it disconnects. Keep the signing store and password in `.sangi-local` backed up privately for future signed APK updates.
 
 For local Android development against the pilot, set `SANGI_API_ORIGIN=https://sangi-pilot-664194789678.us-central1.run.app` when building, or add that URL as `hostedOrigin` to `.sangi-local/android.properties`. The QA fixture keeps its loopback endpoint.
 
