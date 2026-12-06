@@ -419,19 +419,45 @@ public final class RideAccess extends AccessibilityService {
       return false;
     }
 
-    boolean pickupReview(
-        String pickup, String chosen, boolean duplicate, String product, String fare) {
-      Row b = commit(product);
-      if (b == null
-          || !b.label.matches("(?iu)confirm pick.?up")
-          || !pickup.equals(pickup())
-          || !showsDestination(chosen, duplicate)) return false;
+    record FinalPickup(String address, String pin, Row button) {}
+
+    String fieldById(String id, String container) {
+      var values = new LinkedHashSet<String>();
       for (var n : nodes) {
-        String v = own(n);
-        var m = MONEY.matcher(v);
-        if (m.find() && !fare.equals(m.group())) return false;
+        if (!str(n.getViewIdResourceName()).endsWith(":id/" + id)
+            || (container != null && !inside(n, container)) || n.isEditable() || n.isPassword()) continue;
+        String value = own(n);
+        if (!value.isBlank()) values.add(value);
       }
-      return has("(?iu).*" + Pattern.quote(product) + ".*" + Pattern.quote(fare) + ".*");
+      return values.size() == 1 ? values.iterator().next() : "";
+    }
+
+    FinalPickup finalPickup(String destination, String product, String fare) {
+      var buttons = new ArrayList<Row>();
+      for (var r : rows) if (r.label.matches(
+          "(?iu)confirm (?:the |your )?pick[ -]?up(?: (?:spot|location|point|area|at pin location))?")) buttons.add(r);
+      if (buttons.size() != 1) return null;
+      String title = fieldById("header_view__label_text_view", null);
+      String address = pickup();
+      String pin = "";
+      if (title.matches("(?iu)confirm (?:the |your )?pick[ -]?up(?: (?:spot|location|point|area))?")) {
+        String selected = fieldById("title_text", "ub__location_refinement_sheet_selection_section_list_item_view");
+        String header = fieldById("header_view__paragraph_text_view", null);
+        if (!header.isEmpty() && !selected.isEmpty() && !norm(header).equals(norm(selected))) return null;
+        address = selected.isEmpty() ? header : selected;
+        pin = fieldById("address_text", null).replaceFirst("(?iu)^pick[ -]?up (?:on|at) ", "").trim();
+      }
+      if (address.isBlank() || address.length() > 430 || pin.length() > 430) return null;
+      String drop = place("destination|drop.off|dropoff");
+      if (!drop.isEmpty() && !norm(drop).equals(norm(destination)) &&
+          !norm(drop).equals(norm(destination.split(" · ")[0]))) return null;
+      for (var n : nodes) {
+        var prices = MONEY.matcher(own(n));
+        while (prices.find()) if (!fare.equals(prices.group())) return null;
+      }
+      for (var offer : offers()) if (!offer.product().equals(product)) return null;
+      if (norm(address).equals(norm(pin))) pin = "";
+      return new FinalPickup(address, pin, buttons.get(0));
     }
 
     // Bind each value to a field on the assigned-driver screen. Ignore chat, PINs,

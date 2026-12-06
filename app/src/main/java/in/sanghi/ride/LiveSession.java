@@ -213,6 +213,7 @@ final class LiveSession extends WebSocketListener {
                   // Keep address corrections audible. During payment approval, silence
                   // speaker echo on every handset so it cannot become a confirmation.
                   boolean approval = flow.stage == RideFlow.Stage.REVIEW
+                      || flow.stage == RideFlow.Stage.FINAL_PICKUP
                       || flow.stage == RideFlow.Stage.SUBMITTING;
                   if ((!echoEnabled || approval)
                       && SystemClock.elapsedRealtime() < playbackUntil) Arrays.fill(buf, 0, n, (byte) 0);

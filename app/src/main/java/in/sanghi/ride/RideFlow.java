@@ -19,6 +19,7 @@ final class RideFlow {
     SELECTING,
     REVIEW,
     SUBMITTING,
+    FINAL_PICKUP,
     UNCERTAIN,
     REQUESTED
   }
@@ -35,6 +36,7 @@ final class RideFlow {
   String query = "", chosen = "", pickup = "", fare = "", product = "";
   List<String> shown = List.of();
   String chosenPickup = "", locatedAddress = "", previousDrop = "";
+  String finalPickupId = "", finalAddress = "", finalPin = "";
   CurrentPickup.Request locationRequest;
   long deadline;
   boolean duplicateName;
@@ -157,6 +159,7 @@ final class RideFlow {
       case "list_fares" -> listFares(args, cb);
       case "quote" -> quote(args, cb);
       case "submit" -> book(args, cb);
+      case "confirm_pickup_spot" -> confirmPickupSpot(args, cb);
       case "status" -> status(cb);
       case "stop" -> {
         pause();
@@ -618,36 +621,66 @@ final class RideFlow {
     }
     stage = Stage.SUBMITTING;
     var button = s.commit(product);
-    String firstButton = button.label;
     boolean sent = button.tap();
     if (!sent) {
       finishError(cb, "Uber didn’t confirm receipt of the tap. Check the ride in Uber.");
       return;
     }
-    boolean[] continued = {false};
-    await(
-        16000,
-        () -> {
-          var now = screen();
-          if (now == null) return false;
-          if (!continued[0]
-              && firstButton.toLowerCase(Locale.ROOT).startsWith("choose ")
-              && now.pickupReview(pickup, chosen, duplicateName, product, fare)) {
-            continued[0] =
-                true; // Only this distinct step for the same reviewed quote, never replay the first
-            // click.
-            now.commit(product).tap();
-            return false;
-          }
-          if (now.trip().isBlank()) return false;
-          report(now, cb);
+    awaitBookingResult(true, cb);
+  }
+
+  void askFinalPickup(RideAccess.Screen.FinalPickup spot, Reply cb) {
+    stage = Stage.FINAL_PICKUP;
+    finalPickupId = UUID.randomUUID().toString();
+    finalAddress = spot.address();
+    finalPin = spot.pin();
+    message("Uber needs you to confirm the pickup spot.");
+    cb.send(json("ok", true, "state", "final_pickup", "pickup", finalAddress,
+        "pin", finalPin, "spotId", finalPickupId));
+  }
+
+  void confirmPickupSpot(JSONObject args, Reply cb) {
+    if (stage != Stage.FINAL_PICKUP || !prefs.getBoolean("pending", false)
+        || !finalPickupId.equals(args.optString("spotId"))) {
+      cb.send(json("ok", false, "message", "The pickup approval is no longer current. Check Uber."));
+      return;
+    }
+    var view = screen();
+    var spot = view == null ? null : view.finalPickup(chosen, product, fare);
+    if (spot == null) {
+      finishError(cb, "Uber’s pickup screen changed. Check the pickup in Uber before continuing.");
+      return;
+    }
+    if (!finalAddress.equals(spot.address()) || !finalPin.equals(spot.pin())) {
+      askFinalPickup(spot, cb);
+      return;
+    }
+    stage = Stage.SUBMITTING;
+    finalPickupId = "";
+    if (!spot.button().tap()) {
+      finishError(cb, "Uber didn’t confirm the pickup tap. Check its screen.");
+      return;
+    }
+    awaitBookingResult(false, cb);
+  }
+
+  void awaitBookingResult(boolean canAskPickup, Reply cb) {
+    await(16000, () -> {
+      var now = screen();
+      if (now == null) return false;
+      if (!now.trip().isEmpty()) {
+        report(now, cb);
+        return true;
+      }
+      if (canAskPickup) {
+        var spot = now.finalPickup(chosen, product, fare);
+        if (spot != null) {
+          askFinalPickup(spot, cb);
           return true;
-        },
-        () ->
-            finishError(
-                cb,
-                "Uber hasn’t shown a request result. Check its screen before taking another"
-                    + " action."));
+        }
+      }
+      return false;
+    }, () -> finishError(cb, "Uber hasn’t shown a request result. Check its screen before taking another action."));
   }
 
   void report(RideAccess.Screen screen, Reply cb) {
