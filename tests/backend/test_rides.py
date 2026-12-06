@@ -55,6 +55,25 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(reopened.reserve("alice", "duplicate"))
         self.assertFalse(reopened.pending("bob"))
 
+    async def test_bike_request_only_quotes_an_offered_motorcycle(self):
+        async def observe(action, args):
+            if action == "select":
+                return {"ok": True, "products": ["Uber Go", "Uber Moto"]}
+            self.assertEqual(action, "quote")
+            self.assertEqual(args["vehicle"], "Uber Moto")
+            return {"ok": True, "pickup": "North gate", "fare": "₹85", **args}
+
+        self.ride.execute = observe
+        self.ride.vehicle = "bike"
+        choice = self.ride.ask("choose_destination")
+        self.ride.options = ["Howrah Station"]
+        self.ride.reply, self.ride.armed = "first", True
+        result = await self.ride.handle(
+            "confirm_destination", {"ticket": choice["ticket"], "number": 1}
+        )
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["vehicle"], "Uber Moto")
+
     async def test_phone_cannot_substitute_another_destination_at_review(self):
         async def observe(action, args):
             if action == "select":
