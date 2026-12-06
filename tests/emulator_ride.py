@@ -24,6 +24,9 @@ FIX = "in.sanghi.fixture"
 SERIAL = ""
 TALK_BUTTON = "Talk to Sangi"
 SCENARIOS = (
+    "call_hold_before_booking",
+    "saved_call_before_non_ac",
+    "call_warning_final_pickup",
     "youtube_playback",
     "youtube_stalled",
     "youtube_compact",
@@ -57,9 +60,6 @@ SCENARIOS = (
     "pickup_pin_decline",
     "unsupported_ui",
     "numeric_reply",
-    "call_hold_before_booking",
-    "saved_call_before_non_ac",
-    "call_warning_final_pickup",
 )
 QUIET_AUDIO = base64.b64encode(b"\0" * 1920).decode()
 
@@ -151,11 +151,12 @@ def tap_text(text):
 
 
 def raise_checklist_warning():
-    shell("am", "start", "-W", "-n", QA + "/in.sanghi.ride.Home")
-    tap_text("Check this call")
-    tap_text("Share a login code, bank OTP or PIN")
-    shell("input", "keyevent", "KEYCODE_BACK")
-    shell("am", "start", "-W", "--activity-reorder-to-front", "-n", FIX + "/.Fixture")
+    # Keep the same fare/pin screen visible. Android versions differ in whether
+    # launching the fixture a second time restores it or creates a new activity.
+    # emulator_call.py separately exercises the real checklist and Telecom UI.
+    sent = shell("am", "broadcast", "--receiver-foreground", "-n", QA + "/in.sanghi.ride.FixtureCallWarning")
+    assert "Broadcast completed" in sent, sent
+    assert "warningEvent" in shell("run-as", QA, "cat", "shared_prefs/sangi_call_check.xml")
 
 
 def counts():
@@ -628,8 +629,7 @@ async def exercise(ws, case):
         )
         await asyncio.sleep(0.35)
     if case == "call_hold_before_booking":
-        # Raise an actual warning through the checklist after the quote. Returning
-        # to the same fare screen must not silently reuse the earlier confirmation.
+        # A report arriving after the quote invalidates the earlier confirmation.
         raise_checklist_warning()
     if case == "numeric_reply":
         await user("২০")
@@ -651,7 +651,7 @@ async def exercise(ws, case):
         await user("Yes")
     result = await tool("book_ride", {"ticket": quote["ticket"]}, "booking")
     if case == "call_hold_before_booking":
-        assert result["state"] == "review" and result["ticket"] != quote["ticket"] and counts() == 0, result
+        assert result.get("state") == "review" and result["ticket"] != quote["ticket"] and counts() == 0, result
         await spoken_question()
         await user("हाँ, बुक कर दो।")
         result = await tool("book_ride", {"ticket": result["ticket"]}, "after-call-warning")
