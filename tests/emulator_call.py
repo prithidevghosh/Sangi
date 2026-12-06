@@ -40,6 +40,14 @@ def run(serial):
         bounds = list(map(int, re.findall(r"\d+", until(button, f"Missing UI control {label}"))))
         shell("input", "tap", str((bounds[0]+bounds[2])//2), str((bounds[1]+bounds[3])//2))
 
+    def ringing():
+        # Emulator console versions use different words for an unanswered call.
+        # Android's telephony state 1 is RINGING across supported API levels.
+        listing = adb("emu", "gsm", "list").lower()
+        if fake in listing and re.search(r"\b(?:incoming|ringing|waiting)\b", listing):
+            return True
+        return bool(re.search(r"\bmCallState\s*=\s*1\b", shell("dumpsys", "telephony.registry")))
+
     def prefs():
         return shell("run-as", pkg, "cat", "shared_prefs/sangi_call_check.xml", check=False)
 
@@ -56,7 +64,10 @@ def run(serial):
         state = until(lambda: prefs() if 'name="screenedAt"' in prefs() else "", "Telecom did not deliver the incoming call to Sangi")
         assert fake not in state and "holdLevel" not in state, state
         until(lambda: "sangi_call_checks" in shell("dumpsys", "notification"), "No call-check notification")
-        assert "incoming" in adb("emu", "gsm", "list").lower(), "Sangi should allow the incoming call"
+        try:
+            until(ringing, "The test call never reached Android's ringing state")
+        except AssertionError as exc:
+            raise AssertionError(f"{exc}; modem reported {adb('emu', 'gsm', 'list')!r}") from exc
         assert "OK" in adb("emu", "gsm", "accept", fake)
         shell("am", "start", "-W", "-n", pkg + "/in.sanghi.ride.Home")
         tap("Check this call")
