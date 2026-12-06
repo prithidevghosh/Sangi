@@ -32,6 +32,18 @@ PICKUP_YES = {normalize(phrase) for phrase in (
 )}
 
 
+# A short affirmative, an assessment of the displayed spot, and an optional
+# instruction to proceed can form one answer. Match the entire reply so a
+# condition, a correction, or a different address cannot authorize the tap.
+PICKUP_CORRECT = re.compile(
+    r"(?:(?:(?:हाँ|हां)(?: जी)?|जी हाँ|जी हां|जी) )?(?:यही |यहीं |बिल्कुल )?सही है"
+    r"(?: (?:बुक कर दो|बुक कर दीजिए|बुक कर दीजिये|बुक करो))?"
+    r"|(?:(?:haan|han|ha|ji haan)(?: ji)? )?(?:yahi |bilkul )?sahi hai(?: book (?:kar do|karo|kar dijiye))?"
+    r"|(?:yes (?:(?:that s|that is|it s|it is) )?|(?:that s|that is|it s|it is) )(?:correct|right)"
+    r"(?: (?:please )?book it)?"
+)
+
+
 def valid_fare(value):
     return (
         isinstance(value, str)
@@ -352,9 +364,13 @@ class Ride:
         self.ask("final_pickup")
         return self.final_pickup_prompt()
 
-    def approves_payment(self, name, heard):
+    def approves_payment(self, name, answer):
+        heard = normalize(answer)
         if name == "confirm_pickup_spot":
-            return heard in YES or re.sub(r"^हां(?= |$)", "हाँ", heard) in PICKUP_YES
+            if any(mark in answer for mark in ("?", "？", "؟")):
+                return False
+            return (heard in YES or re.sub(r"^हां(?= |$)", "हाँ", heard) in PICKUP_YES
+                    or PICKUP_CORRECT.fullmatch(heard) is not None)
         if heard in YES:
             return True
         if name != "book_ride":
@@ -588,7 +604,8 @@ class Ride:
                         "instruction": "Read the visible fares and ask which vehicle the rider wants. "
                                        "Wait for the rider to speak before using another tool."}
             return error("Wait for a fresh answer after reading the details aloud.")
-        heard = normalize(self.reply)
+        rider_answer = self.reply
+        heard = normalize(rider_answer)
         if heard in {
             "no",
             "no stop",
@@ -680,10 +697,12 @@ class Ride:
             if self.can_list_fares:
                 return menu
             return error("I could not verify the requested vehicle on this Uber screen.", available=offers)
-        if not self.approves_payment(name, heard):
+        if not self.approves_payment(name, rider_answer):
             if name == "confirm_pickup_spot":
                 return {**self.final_pickup_prompt(), "ok": False,
-                        "message": "Uber still needs your pickup confirmation."}
+                        "message": "I couldn’t tell whether that pickup spot is right.",
+                        "instruction": "The final pickup has not been tapped. Say what was unclear and ask for a "
+                                       "simple yes or no about the displayed spot in the rider’s language."}
             return {**self.ask("review"), **self.quote, "ok": False, "booking_status": "not_requested",
                     "message": "I haven’t requested this ride.",
                     "instruction": "Explain briefly that the booking answer was unclear. Ask whether to book this vehicle at this fare, and invite a simple yes or no in the rider’s language."}

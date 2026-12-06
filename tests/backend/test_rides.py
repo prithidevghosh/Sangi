@@ -251,6 +251,28 @@ class RideTest(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.ride.approves_payment("book_ride", normalize(words)))
         self.assertFalse(self.ride.approves_payment("confirm_pickup_spot", normalize("हां लेकिन गेट बदलो")))
 
+    async def test_realme_final_bike_pickup_accepts_each_spoken_answer_once(self):
+        from unittest.mock import AsyncMock
+        ride = self.ride
+        for words in ("हां, सही है।", "हां, सही है, बुक कर दो।", "Haan ji, sahi hai, book kar do",
+                      "Yes, that's right, book it."):
+            with self.subTest(words=words):
+                ride.execute = AsyncMock(return_value={"ok": True, "state": "searching_driver"})
+                prompt = ride.booking_result({"ok": True, "state": "final_pickup", "spotId": "visible-pin",
+                                              "pickup": "Market Gate", "pin": "Station Road"})
+                args = {"ticket": prompt["ticket"]}
+                ride.reply = words
+                self.assertFalse((await ride.handle("confirm_pickup_spot", args))["ok"])
+                ride.execute.assert_not_awaited()
+                ride.reply, ride.armed = words, True
+                self.assertEqual((await ride.handle("confirm_pickup_spot", args))["state"], "searching_driver")
+                self.assertFalse((await ride.handle("confirm_pickup_spot", args))["ok"])
+                ride.execute.assert_awaited_once_with("confirm_pickup_spot", {"spotId": "visible-pin"})
+                self.assertFalse(ride.approves_payment("book_ride", words))
+        for words in ("हां, सही है?", "हां, सही है, लेकिन रुको", "सही नहीं है", "हाँ, सही है, गेट बदलो",
+                      "अगर सही है तो बुक कर दो", "sahi hai kya", "yes that's right but change the pin"):
+            self.assertFalse(ride.approves_payment("confirm_pickup_spot", words), words)
+
     async def test_final_pickup_requires_an_independent_answer_for_the_visible_pin(self):
         async def execute(action, args):
             self.actions.append(action)

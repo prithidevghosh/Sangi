@@ -37,6 +37,7 @@ SCENARIOS = (
     "youtube_to_uber",
     "ac_booking",
     "bike_booking",
+    "bike_final_pickup",
     "xl_booking",
     "duplicate_fare_header",
     "visible_fares_unbound",
@@ -206,12 +207,12 @@ def prepare(case, first):
     # Android can discard launch extras when another task quickly becomes foreground.
     flags = {
         "legacyWarningRide": case == "saved_call_before_non_ac",
-        "bikeBooking": case == "bike_booking",
+        "bikeBooking": case in {"bike_booking", "bike_final_pickup"},
         "xlBooking": case == "xl_booking",
-        "acBooking": case in {"saved_call_before_non_ac", "ac_booking", "xl_booking", "bike_booking", "duplicate_fare_header", "visible_fares_unbound"},
-        "duplicateHeader": case in {"bike_booking", "duplicate_fare_header", "visible_fares_unbound"},
+        "acBooking": case in {"saved_call_before_non_ac", "ac_booking", "xl_booking", "bike_booking", "bike_final_pickup", "duplicate_fare_header", "visible_fares_unbound"},
+        "duplicateHeader": case in {"bike_booking", "bike_final_pickup", "duplicate_fare_header", "visible_fares_unbound"},
         "hideFareRoute": case == "visible_fares_unbound",
-        "refinedPickup": case in {"call_warning_final_pickup", "saved_call_before_non_ac", "xl_booking", "pickup_pin_change", "pickup_pin_decline"},
+        "refinedPickup": case in {"bike_final_pickup", "call_warning_final_pickup", "saved_call_before_non_ac", "xl_booking", "pickup_pin_change", "pickup_pin_decline"},
         "nestedHome": case == "nested_home_pickup",
         "multi": case == "multi_step",
         "compareFares": case in {"compare_fares", "fare_retry"},
@@ -559,15 +560,15 @@ async def exercise(ws, case):
         refused = await tool("book_ride", {"ticket": options["ticket"]}, "unbound-booking")
         assert not refused["ok"] and counts() == 0, refused
         return received
-    if case in {"ac_booking", "duplicate_fare_header", "bike_booking", "xl_booking", "saved_call_before_non_ac"}:
+    if case in {"ac_booking", "duplicate_fare_header", "bike_booking", "bike_final_pickup", "xl_booking", "saved_call_before_non_ac"}:
         assert quote["state"] == "choose_vehicle", quote
         await spoken_question()
         await send({"serverContent":{"modelTurn":{"parts":[{"inlineData":{
             "mimeType":"audio/pcm;rate=24000","data":base64.b64encode(bytes(96000)).decode()}}]}}})
         await asyncio.sleep(0.12)
         await send({"serverContent":{"interrupted":True}})
-        bike = case == "bike_booking"
-        vehicle = {"bike_booking": "bike", "xl_booking": "UberXL", "saved_call_before_non_ac": "Non AC Saver"}.get(case, "Uber Go AC")
+        bike = case in {"bike_booking", "bike_final_pickup"}
+        vehicle = "bike" if bike else {"xl_booking": "UberXL", "saved_call_before_non_ac": "Non AC Saver"}.get(case, "Uber Go AC")
         await user("Bike Saver book kar do bas." if bike else vehicle + " बुक कर दो")
         quote = await tool("choose_ride_vehicle", {"ticket": quote["ticket"], "vehicle": vehicle}, "vehicle")
         if bike:
@@ -601,7 +602,7 @@ async def exercise(ws, case):
         return received
     assert (
         quote["state"] == "review"
-        and quote["fare"] == {"bike_booking": "₹136.73", "xl_booking": "₹563.12", "saved_call_before_non_ac": "₹216.68"}.get(case, "₹184")
+        and quote["fare"] == {"bike_booking": "₹136.73", "bike_final_pickup": "₹136.73", "xl_booking": "₹563.12", "saved_call_before_non_ac": "₹216.68"}.get(case, "₹184")
         and ("North Gate" if case == "duplicate_fare_header" else "South Gate") in quote["destination"]
     ), quote
     if case in {"current_location_off", "current_location_fix", "current_location_fused"}:
@@ -657,7 +658,7 @@ async def exercise(ws, case):
         result = await tool("book_ride", {"ticket": result["ticket"]}, "after-call-warning")
     if case == "saved_call_before_non_ac":
         assert 'name="hold" value="true"' in shell("run-as", QA, "cat", "shared_prefs/sangi_call_check.xml")
-    if case in {"multi_step", "call_warning_final_pickup", "pickup_pin_change", "pickup_pin_decline", "xl_booking", "saved_call_before_non_ac"}:
+    if case in {"multi_step", "bike_final_pickup", "call_warning_final_pickup", "pickup_pin_change", "pickup_pin_decline", "xl_booking", "saved_call_before_non_ac"}:
         assert result["state"] == "final_pickup" and "Lake Road Gate 2" in result["question_to_ask"], result
         ticket = result["ticket"]
         early = await tool("confirm_pickup_spot", {"ticket":ticket}, "too-early")
@@ -685,7 +686,8 @@ async def exercise(ws, case):
             assert moved["ticket"] != ticket
             ticket = moved["ticket"]
             await spoken_question()
-        await user("हाँ")
+        answer = {"bike_final_pickup": "हां, सही है, बुक कर दो।", "multi_step": "हां, सही है।"}.get(case, "हाँ")
+        await user(answer)
         result = await tool("confirm_pickup_spot", {"ticket":ticket}, "confirm-spot")
     if case == "unsupported_ui":
         assert not result["ok"] and counts() == 0, result

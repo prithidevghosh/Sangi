@@ -16,7 +16,7 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 from .fare_words import fare_readback
 from .information import current_date, current_weather
-from .rides import Ride, error, normalize
+from .rides import Ride, error
 from .readback import first_phrase, opening_audio
 from .reply_mode import BEGIN_REPLY, QUESTIONS, SENSITIVE, generic_ride_language, is_greeting
 from .speech_guard import Evidence, inspect_speech
@@ -275,7 +275,7 @@ class VoiceSession:
                 if (paid_step and self.media_may_be_playing and not self.media_review_epoch
                         and self.ride.armed and self.ride.ticket == args.get("ticket")
                         and self.ride.approves_payment("confirm_pickup_spot" if self.ride.state == "final_pickup" else name,
-                                                      normalize(self.ride.reply))):
+                                                      self.ride.reply)):
                     # Read-only commands work on older phones. A first quiet check can
                     # only start a new review; it cannot authenticate an earlier yes.
                     await self.command("quiet_media", {})
@@ -606,7 +606,7 @@ class VoiceSession:
         ticket, pcm, verdict, words = candidate
         if (not ticket or ticket != self.ride.ticket or ticket != args.get("ticket")
                 or time.monotonic() >= self.ride.expires or self.safety_turn
-                or not self.ride.approves_payment("book_ride", normalize(self.ride.reply))):
+                or not self.ride.approves_payment("book_ride", self.ride.reply)):
             return None
         heard_at = self.last_input_at
         allowed = await asyncio.shield(verdict)
