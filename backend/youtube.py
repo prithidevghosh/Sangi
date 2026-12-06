@@ -28,7 +28,7 @@ MESSAGES = {
     "playing": "YouTube shows this video playing.",
     "paused": "YouTube shows this video paused.",
     "video_opened": "The video is open. I couldn't verify that playback started.",
-    "ad_before_video": "YouTube opened the selected video and is showing an ad. The video itself hasn't started playing yet.",
+    "ad_before_video": "YouTube opened the selected video and is showing an ad. I couldn’t verify playback of the video yet.",
     "search_results": "YouTube is showing results for the search.",
 }
 PROBLEMS = {
@@ -37,6 +37,7 @@ PROBLEMS = {
     "control_unavailable": "I couldn’t verify that control in the YouTube player.",
     "unverified": "I couldn’t verify the requested action in YouTube.",
     "ad_playing": "YouTube is showing an ad. I couldn’t verify the requested player control.",
+    "player_error": "YouTube showed a playback error for this video.",
 }
 
 
