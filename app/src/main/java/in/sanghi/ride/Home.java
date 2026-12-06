@@ -4,23 +4,19 @@ import android.Manifest;
 import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.os.*;
 import android.provider.Settings;
 import android.view.*;
 import android.widget.*;
 
-public final class Home extends Activity {
+public final class Home extends CompanionActivity {
   static final String OPEN_SETTINGS = "in.sanghi.ride.OPEN_SETTINGS";
   static final String OPEN_ACCESS = "in.sanghi.ride.OPEN_ACCESS";
 
-  static final int INK = 0xff1e3251, PAPER = 0xfffff9ef, MUTED = 0xff4c5661, RULE = 0xffccad8a, APRICOT = 0xfffde2c2;
   private TextView status, button;
   private VoiceWaveView wave;
   private ImageView dialIcon;
   private boolean dialActive;
-  Typeface serif;
   private CompanionSettings preferences;
   private final Handler ui = new Handler(Looper.getMainLooper());
   private final Runnable repaint =
@@ -31,41 +27,9 @@ public final class Home extends Activity {
         }
       };
 
-  int dp(float n) {
-    return Math.round(n * getResources().getDisplayMetrics().density);
-  }
-
-  GradientDrawable box(int color, int radius, int outline) {
-    var d = new GradientDrawable();
-    d.setColor(color);
-    d.setCornerRadius(dp(radius));
-    if (outline != 0) d.setStroke(dp(1), outline);
-    return d;
-  }
-
-  TextView label(String text, int size, int color) {
-    TextView t = new TextView(this);
-    t.setText(text);
-    t.setTextSize(size);
-    t.setTextColor(color);
-    t.setIncludeFontPadding(false);
-    return t;
-  }
-
-  void gap(LinearLayout l, int n) {
-    l.addView(new Space(this), 1, dp(n));
-  }
-
-  LinearLayout column() {
-    var l = new LinearLayout(this);
-    l.setOrientation(LinearLayout.VERTICAL);
-    return l;
-  }
-
   public void onCreate(Bundle b) {
     super.onCreate(b);
     getSharedPreferences("vault", 0).edit().clear().apply();
-    serif = Typeface.createFromAsset(getAssets(), "type/InstrumentSerif-Regular.ttf");
     if (b == null) FamilyEvent.record(this, "sangi", OPEN_SETTINGS.equals(getIntent().getAction()) ? "settings" : "opened");
     if (OPEN_SETTINGS.equals(getIntent().getAction())) {
       preferences = new CompanionSettings(this);
@@ -98,13 +62,6 @@ public final class Home extends Activity {
     findViewById(R.id.voice_dial).setOnClickListener(v -> button.performClick());
     findViewById(R.id.home_call_check).setOnClickListener(v -> startActivity(new Intent(this, CallCheckActivity.class)));
     if (OPEN_ACCESS.equals(getIntent().getAction())) access();
-  }
-
-  GradientDrawable sheet(int radius) {
-    GradientDrawable background = box(PAPER, 0, 0);
-    int r = dp(radius);
-    background.setCornerRadii(new float[] {r,r,r,r,0,0,0,0});
-    return background;
   }
 
   void refresh() {
